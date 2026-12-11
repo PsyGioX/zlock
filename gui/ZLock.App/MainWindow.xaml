@@ -54,9 +54,11 @@
                                 <TextBlock Text="Факторы защиты" Style="{StaticResource SubtitleTextBlockStyle}" />
 
                                 <ToggleSwitch x:Name="PwSwitch" Header="Пароль" OnContent="Включён" OffContent="Выключен" />
-                                <StackPanel Spacing="8" IsEnabled="{x:Bind PwSwitch.IsOn, Mode=OneWay}">
-                                    <PasswordBox x:Name="Pw" Header="Пароль (от 8 символов)" PasswordRevealMode="Peek" />
-                                    <PasswordBox x:Name="Pw2" Header="Повторите пароль" PasswordRevealMode="Peek" />
+                                <StackPanel Spacing="8">
+                                    <PasswordBox x:Name="Pw" Header="Пароль (от 8 символов)" PasswordRevealMode="Peek"
+                                                 IsEnabled="{x:Bind PwSwitch.IsOn, Mode=OneWay}" />
+                                    <PasswordBox x:Name="Pw2" Header="Повторите пароль" PasswordRevealMode="Peek"
+                                                 IsEnabled="{x:Bind PwSwitch.IsOn, Mode=OneWay}" />
                                 </StackPanel>
 
                                 <ToggleSwitch x:Name="PhSwitch" Header="Секретная фраза" OnContent="Включена" OffContent="Выключена" />
@@ -64,21 +66,25 @@
                                              PasswordRevealMode="Peek" IsEnabled="{x:Bind PhSwitch.IsOn, Mode=OneWay}" />
 
                                 <ToggleSwitch x:Name="HwSwitch" Header="Привязка к железу" OnContent="Включена" OffContent="Выключена" />
-                                <StackPanel Spacing="8" IsEnabled="{x:Bind HwSwitch.IsOn, Mode=OneWay}">
+                                <StackPanel Spacing="8">
                                     <TextBox x:Name="ForHwid" Header="HWID другой машины (пусто — эта машина)"
-                                             PlaceholderText="64 hex-символа из вкладки «О программе» на целевой машине" />
-                                    <CheckBox x:Name="AllowWeak" Content="Разрешить слабую защиту (только железо — HWID не секрет)" />
+                                             PlaceholderText="64 hex-символа из вкладки «О программе» на целевой машине"
+                                             IsEnabled="{x:Bind HwSwitch.IsOn, Mode=OneWay}" />
+                                    <CheckBox x:Name="AllowWeak" Content="Разрешить слабую защиту (только железо — HWID не секрет)"
+                                              IsEnabled="{x:Bind HwSwitch.IsOn, Mode=OneWay}" />
                                 </StackPanel>
 
                                 <ToggleSwitch x:Name="PqSwitch" Header="Постквантовый ключ получателя (ML-KEM-768 + X25519)"
                                               OnContent="Включён" OffContent="Выключен" />
-                                <Grid ColumnSpacing="8" IsEnabled="{x:Bind PqSwitch.IsOn, Mode=OneWay}">
+                                <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="PubPath" Header="Публичный ключ (.pub)" IsReadOnly="True" />
-                                    <Button Grid.Column="1" Content="Обзор…" VerticalAlignment="Bottom" Click="BrowsePub_Click" />
+                                    <TextBox x:Name="PubPath" Header="Публичный ключ (.pub)" IsReadOnly="True"
+                                             IsEnabled="{x:Bind PqSwitch.IsOn, Mode=OneWay}" />
+                                    <Button Grid.Column="1" Content="Обзор…" VerticalAlignment="Bottom" Click="BrowsePub_Click"
+                                            IsEnabled="{x:Bind PqSwitch.IsOn, Mode=OneWay}" />
                                 </Grid>
                             </StackPanel>
                         </Border>
