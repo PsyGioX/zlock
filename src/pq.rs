@@ -116,9 +116,11 @@ pub fn keygen(password: &str) -> Result<(Vec<u8>, SecretKeyBundle)> {
     OsRng.fill_bytes(&mut rnd);
     hdr.extend_from_slice(&rnd);
     let k = wrap_key(password, &hdr[8..24])?;
-    let ct = ChaCha20Poly1305::new(Key::from_slice(&k[..]))
+    let key = Key::try_from(k.as_slice()).map_err(|_| anyhow!("неверная длина ключа шифрования"))?;
+    let nonce = Nonce::try_from(&hdr[24..36]).map_err(|_| anyhow!("неверная длина nonce"))?;
+    let ct = ChaCha20Poly1305::new(&key)
         .encrypt(
-            Nonce::from_slice(&hdr[24..36]),
+            &nonce,
             Payload {
                 msg: &seed[..],
                 aad: &hdr,
@@ -135,9 +137,11 @@ pub fn load_secret(file: &[u8], password: &str) -> Result<SecretKeyBundle> {
     }
     let (hdr, ct) = file.split_at(SEC_HDR_LEN);
     let k = wrap_key(password, &hdr[8..24])?;
+    let key = Key::try_from(k.as_slice()).map_err(|_| anyhow!("неверная длина ключа шифрования"))?;
+    let nonce = Nonce::try_from(&hdr[24..36]).map_err(|_| anyhow!("неверная длина nonce"))?;
     let seed = Zeroizing::new(
-        ChaCha20Poly1305::new(Key::from_slice(&k[..]))
-            .decrypt(Nonce::from_slice(&hdr[24..36]), Payload { msg: ct, aad: hdr })
+        ChaCha20Poly1305::new(&key)
+            .decrypt(&nonce, Payload { msg: ct, aad: hdr })
             .map_err(|_| anyhow!("неверный пароль ключа или файл ключа повреждён"))?,
     );
     let arr: Zeroizing<[u8; SEED_LEN]> = Zeroizing::new(seed[..].try_into()?);
