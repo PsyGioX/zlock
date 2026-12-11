@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window
     private void SetBusy(bool busy)
     {
         Busy.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-        Pages.IsEnabled = !busy;
+        PackPage.IsEnabled = OpenPage.IsEnabled = KeysPage.IsEnabled = AboutPage.IsEnabled = !busy;
         Nav.IsEnabled = !busy;
         if (busy) Status.IsOpen = false;
     }
