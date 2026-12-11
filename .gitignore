@@ -1,0 +1,13 @@
+# GitHub.com/PsyGioX
+/target
+*.zip
+*.key
+*.zlock-tmp
+
+# .NET / WinUI
+/gui/**/bin/
+/gui/**/obj/
+/gui/**/out/
+/publish/
+*.user
+.vs/

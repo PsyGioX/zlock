@@ -1,0 +1,17 @@
+// zlock-core — ядро: ZIP AES-256 + Argon2id + гибридный PQ-KEM (ML-KEM-768 + X25519)
+// Автор: PsyGioX | GitHub.com/PsyGioX
+// SPDX-License-Identifier: MIT
+//
+// Используется терминальной утилитой `zlock` и графическим интерфейсом WinUI 3
+// (через C-интерфейс в модуле `ffi`, библиотека zlock_core.dll / libzlock_core.so).
+
+#![deny(unsafe_code)] // unsafe разрешён только в ffi.rs
+
+pub mod archive;
+pub mod ffi;
+pub mod hwid;
+pub mod kdf;
+pub mod pq;
+
+/// Водяной знак проекта: встроен в бинарники и в вывод ключа.
+pub const WATERMARK: &str = "GitHub.com/PsyGioX";

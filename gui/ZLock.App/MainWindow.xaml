@@ -1,0 +1,226 @@
+<!-- zlock GUI (WinUI 3) — GitHub.com/PsyGioX -->
+<Window
+    x:Class="ZLock.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid x:Name="Root" AllowDrop="True" DragOver="Root_DragOver" Drop="Root_Drop">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <NavigationView x:Name="Nav" Grid.Row="0" PaneDisplayMode="Top"
+                        IsBackButtonVisible="Collapsed" IsSettingsVisible="False"
+                        SelectionChanged="Nav_SelectionChanged">
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="Создать" Tag="pack" IsSelected="True">
+                    <NavigationViewItem.Icon><SymbolIcon Symbol="Add" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Открыть" Tag="open">
+                    <NavigationViewItem.Icon><SymbolIcon Symbol="OpenFile" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Ключи" Tag="keys">
+                    <NavigationViewItem.Icon><SymbolIcon Symbol="Permissions" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="О программе" Tag="about">
+                    <NavigationViewItem.Icon><SymbolIcon Symbol="Help" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+
+            <Grid x:Name="Pages">
+                <!-- ============ СОЗДАТЬ ============ -->
+                <ScrollViewer x:Name="PackPage">
+                    <StackPanel Spacing="16" Padding="28,20,28,28" MaxWidth="900" HorizontalAlignment="Stretch">
+                        <TextBlock Text="Создать защищённый архив" Style="{StaticResource TitleTextBlockStyle}" />
+                        <TextBlock Text="Перетащите файлы и папки в окно или добавьте кнопками." Opacity="0.7" />
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Добавить файлы…" Click="AddFiles_Click" />
+                                    <Button Content="Добавить папку…" Click="AddFolder_Click" />
+                                    <Button Content="Убрать выбранные" Click="RemoveSelected_Click" />
+                                    <Button Content="Очистить" Click="ClearItems_Click" />
+                                </StackPanel>
+                                <ListView x:Name="PackList" ItemsSource="{x:Bind PackItems}" Height="150"
+                                          SelectionMode="Extended" BorderThickness="1"
+                                          BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="14">
+                                <TextBlock Text="Факторы защиты" Style="{StaticResource SubtitleTextBlockStyle}" />
+
+                                <ToggleSwitch x:Name="PwSwitch" Header="Пароль" OnContent="Включён" OffContent="Выключен" />
+                                <StackPanel Spacing="8" IsEnabled="{x:Bind PwSwitch.IsOn, Mode=OneWay}">
+                                    <PasswordBox x:Name="Pw" Header="Пароль (от 8 символов)" PasswordRevealMode="Peek" />
+                                    <PasswordBox x:Name="Pw2" Header="Повторите пароль" PasswordRevealMode="Peek" />
+                                </StackPanel>
+
+                                <ToggleSwitch x:Name="PhSwitch" Header="Секретная фраза" OnContent="Включена" OffContent="Выключена" />
+                                <PasswordBox x:Name="Phrase" Header="Фраза (от 4 слов; регистр и пробелы не важны)"
+                                             PasswordRevealMode="Peek" IsEnabled="{x:Bind PhSwitch.IsOn, Mode=OneWay}" />
+
+                                <ToggleSwitch x:Name="HwSwitch" Header="Привязка к железу" OnContent="Включена" OffContent="Выключена" />
+                                <StackPanel Spacing="8" IsEnabled="{x:Bind HwSwitch.IsOn, Mode=OneWay}">
+                                    <TextBox x:Name="ForHwid" Header="HWID другой машины (пусто — эта машина)"
+                                             PlaceholderText="64 hex-символа из вкладки «О программе» на целевой машине" />
+                                    <CheckBox x:Name="AllowWeak" Content="Разрешить слабую защиту (только железо — HWID не секрет)" />
+                                </StackPanel>
+
+                                <ToggleSwitch x:Name="PqSwitch" Header="Постквантовый ключ получателя (ML-KEM-768 + X25519)"
+                                              OnContent="Включён" OffContent="Выключен" />
+                                <Grid ColumnSpacing="8" IsEnabled="{x:Bind PqSwitch.IsOn, Mode=OneWay}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="PubPath" Header="Публичный ключ (.pub)" IsReadOnly="True" />
+                                    <Button Grid.Column="1" Content="Обзор…" VerticalAlignment="Bottom" Click="BrowsePub_Click" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="OutPath" Header="Куда сохранить архив" />
+                                    <Button Grid.Column="1" Content="Обзор…" VerticalAlignment="Bottom" Click="BrowseOut_Click" />
+                                </Grid>
+                                <CheckBox x:Name="Overwrite" Content="Перезаписать, если файл существует" />
+                            </StackPanel>
+                        </Border>
+
+                        <Button Content="Создать архив" Style="{StaticResource AccentButtonStyle}"
+                                HorizontalAlignment="Left" Padding="28,10" Click="CreateArchive_Click" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ============ ОТКРЫТЬ ============ -->
+                <ScrollViewer x:Name="OpenPage" Visibility="Collapsed">
+                    <StackPanel Spacing="16" Padding="28,20,28,28" MaxWidth="900" HorizontalAlignment="Stretch">
+                        <TextBlock Text="Проверить и распаковать" Style="{StaticResource TitleTextBlockStyle}" />
+                        <TextBlock Text="Сначала весь архив проверяется на подмену, и только потом файлы пишутся на диск."
+                                   Opacity="0.7" TextWrapping="Wrap" />
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ArcPath" Header="Архив zlock (.zip)" />
+                                    <Button Grid.Column="1" Content="Обзор…" VerticalAlignment="Bottom" Click="BrowseArchive_Click" />
+                                    <Button Grid.Column="2" Content="Показать состав" VerticalAlignment="Bottom" Click="LoadInfo_Click" />
+                                </Grid>
+                                <TextBlock x:Name="InfoText" TextWrapping="Wrap" Opacity="0.85" />
+                                <ListView x:Name="EntriesList" ItemsSource="{x:Bind ArchiveEntries}" Height="130"
+                                          SelectionMode="None" BorderThickness="1"
+                                          BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Что запросил архив" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Name="HwNote" Visibility="Collapsed" TextWrapping="Wrap"
+                                           Text="Привязка к железу: проверяется автоматически на этой машине." />
+                                <PasswordBox x:Name="OpPw" Header="Пароль" PasswordRevealMode="Peek" IsEnabled="False" />
+                                <PasswordBox x:Name="OpPhrase" Header="Секретная фраза" PasswordRevealMode="Peek" IsEnabled="False" />
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="KeyPath" Header="Секретный ключ (.key)" IsReadOnly="True" IsEnabled="False" />
+                                    <Button x:Name="BrowseKeyBtn" Grid.Column="1" Content="Обзор…"
+                                            VerticalAlignment="Bottom" Click="BrowseKey_Click" IsEnabled="False" />
+                                </Grid>
+                                <PasswordBox x:Name="OpKeyPw" Header="Пароль секретного ключа" PasswordRevealMode="Peek" IsEnabled="False" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="DestPath" Header="Папка назначения" />
+                                <Button Grid.Column="1" Content="Обзор…" VerticalAlignment="Bottom" Click="BrowseDest_Click" />
+                            </Grid>
+                        </Border>
+
+                        <Button Content="Проверить и распаковать" Style="{StaticResource AccentButtonStyle}"
+                                HorizontalAlignment="Left" Padding="28,10" Click="Unpack_Click" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ============ КЛЮЧИ ============ -->
+                <ScrollViewer x:Name="KeysPage" Visibility="Collapsed">
+                    <StackPanel Spacing="16" Padding="28,20,28,28" MaxWidth="900" HorizontalAlignment="Stretch">
+                        <TextBlock Text="Постквантовые ключи" Style="{StaticResource TitleTextBlockStyle}" />
+                        <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                                   Text="Публичный ключ (.pub) можно передавать отправителям. Секретный (.key) храните в тайне: он зашифрован паролем, но потеря пароля или файла делает архивы недоступными." />
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="KeyPrefix" Header="Имя ключа (создадутся .pub и .key)" />
+                                    <Button Grid.Column="1" Content="Обзор…" VerticalAlignment="Bottom" Click="BrowseKeyPrefix_Click" />
+                                </Grid>
+                                <PasswordBox x:Name="KeyPw1" Header="Пароль секретного ключа (от 8 символов)" PasswordRevealMode="Peek" />
+                                <PasswordBox x:Name="KeyPw2" Header="Повторите пароль" PasswordRevealMode="Peek" />
+                                <CheckBox x:Name="KeyOverwrite" Content="Перезаписать существующие файлы" />
+                            </StackPanel>
+                        </Border>
+                        <Button Content="Создать пару ключей" Style="{StaticResource AccentButtonStyle}"
+                                HorizontalAlignment="Left" Padding="28,10" Click="Keygen_Click" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ============ О ПРОГРАММЕ ============ -->
+                <ScrollViewer x:Name="AboutPage" Visibility="Collapsed">
+                    <StackPanel Spacing="16" Padding="28,20,28,28" MaxWidth="900" HorizontalAlignment="Stretch">
+                        <TextBlock Text="zlock" Style="{StaticResource TitleTextBlockStyle}" />
+                        <TextBlock x:Name="VersionText" />
+                        <TextBlock TextWrapping="Wrap"
+                                   Text="ZIP-архивы с AES-256, Argon2id и гибридным постквантовым шифрованием ML-KEM-768 + X25519. Ядро написано на Rust, интерфейс — WinUI 3." />
+                        <HyperlinkButton Content="GitHub.com/PsyGioX" NavigateUri="https://github.com/PsyGioX" Padding="0" />
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="HWID этой машины" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                                           Text="Передайте его отправителю, чтобы он создал архив, привязанный к этой машине." />
+                                <TextBox x:Name="HwidBox" IsReadOnly="True" FontFamily="Consolas" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Показать HWID" Click="ShowHwid_Click" />
+                                    <Button Content="Копировать" Click="CopyHwid_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </NavigationView>
+
+        <StackPanel Grid.Row="1" Spacing="0">
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+            <InfoBar x:Name="Status" IsOpen="False" IsClosable="True" />
+        </StackPanel>
+    </Grid>
+
+</Window>

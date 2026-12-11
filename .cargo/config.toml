@@ -1,0 +1,4 @@
+# GitHub.com/PsyGioX
+# Статическая CRT в Windows: zlock.exe и zlock_core.dll не требуют VC++ Redistributable.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

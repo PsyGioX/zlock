@@ -1,0 +1,309 @@
+// zlock-core — C-интерфейс для графической оболочки (WinUI 3 / любой P/Invoke)
+// Автор: PsyGioX | GitHub.com/PsyGioX
+// SPDX-License-Identifier: MIT
+//
+// Соглашения:
+//  * все строки — UTF-8, завершённые нулём; NULL и "" означают «не задано»;
+//  * каждая функция возвращает 0 (успех) или 1 (ошибка);
+//  * в `*out` кладётся строка-результат (при успехе) или текст ошибки (при ошибке);
+//    её нужно освободить через `zlock_free`;
+//  * секреты копируются в `Zeroizing<String>` и затираются после использования;
+//  * panic перехватывается и превращается в ошибку (в профиле НЕ должно быть panic=abort).
+#![allow(unsafe_code)]
+
+use crate::archive::{self, Credentials, PackOpts};
+use crate::kdf::Factors;
+use crate::{hwid, pq};
+use anyhow::{anyhow, Result};
+use std::ffi::{c_char, CStr, CString};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
+
+pub const FLAG_HW: u32 = 1;
+pub const FLAG_PHRASE: u32 = 2;
+pub const FLAG_PASSWORD: u32 = 4;
+pub const FLAG_ALLOW_WEAK: u32 = 8;
+pub const FLAG_FORCE: u32 = 16;
+
+unsafe fn text(p: *const c_char) -> Result<Option<String>> {
+    if p.is_null() {
+        return Ok(None);
+    }
+    let s = unsafe { CStr::from_ptr(p) }
+        .to_str()
+        .map_err(|_| anyhow!("строка не в UTF-8"))?;
+    Ok((!s.is_empty()).then(|| s.to_owned()))
+}
+
+unsafe fn secret(p: *const c_char) -> Result<Option<Zeroizing<String>>> {
+    Ok(unsafe { text(p) }?.map(Zeroizing::new))
+}
+
+unsafe fn required(p: *const c_char, name: &str) -> Result<String> {
+    unsafe { text(p) }?.ok_or_else(|| anyhow!("не задан параметр: {name}"))
+}
+
+fn finish(r: Result<String>, out: *mut *mut c_char) -> i32 {
+    let (code, msg) = match r {
+        Ok(s) => (0, s),
+        Err(e) => (1, format!("{e:#}")),
+    };
+    if !out.is_null() {
+        let c = CString::new(msg.replace('\0', " ")).unwrap_or_default();
+        unsafe { *out = c.into_raw() };
+    }
+    code
+}
+
+fn guard(out: *mut *mut c_char, f: impl FnOnce() -> Result<String>) -> i32 {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(r) => finish(r, out),
+        Err(_) => finish(Err(anyhow!("внутренняя ошибка zlock (panic)")), out),
+    }
+}
+
+/// Версия библиотеки (статическая строка, освобождать НЕ нужно).
+#[no_mangle]
+pub extern "C" fn zlock_version() -> *const c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+
+/// Освобождает строку, полученную через `out`.
+///
+/// # Safety
+/// `p` — NULL или указатель, ранее полученный от функции zlock_* и ещё не освобождённый.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_free(p: *mut c_char) {
+    if !p.is_null() {
+        drop(unsafe { CString::from_raw(p) });
+    }
+}
+
+/// HWID этой машины.
+///
+/// # Safety
+/// `out` — NULL или валидный указатель на `char*`.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_hwid(out: *mut *mut c_char) -> i32 {
+    guard(out, hwid::hwid)
+}
+
+/// Создаёт пару ключей PREFIX.pub / PREFIX.key. Результат — JSON {"pub","key","id"}.
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_keygen(
+    prefix: *const c_char,
+    key_password: *const c_char,
+    force: i32,
+    out: *mut *mut c_char,
+) -> i32 {
+    guard(out, || unsafe {
+        let prefix = required(prefix, "prefix")?;
+        let pw = secret(key_password)?.ok_or_else(|| anyhow!("не задан пароль ключа"))?;
+        let (p, k, id) = pq::keygen_files(Path::new(&prefix), &pw, force != 0)?;
+        Ok(serde_json::json!({ "pub": p, "key": k, "id": id }).to_string())
+    })
+}
+
+/// Создаёт архив. `inputs` — пути через '\n'. `flags` — FLAG_*.
+/// Факторы pq определяется непустым `recipient` (путь к .pub); `for_hwid` включает hw.
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn zlock_pack(
+    inputs: *const c_char,
+    output: *const c_char,
+    flags: u32,
+    for_hwid: *const c_char,
+    phrase: *const c_char,
+    password: *const c_char,
+    recipient: *const c_char,
+    out: *mut *mut c_char,
+) -> i32 {
+    guard(out, || unsafe {
+        let inputs: Vec<PathBuf> = required(inputs, "inputs")?
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(PathBuf::from)
+            .collect();
+        let output = required(output, "output")?;
+        let for_hwid = text(for_hwid)?;
+        let recipient = text(recipient)?.map(PathBuf::from);
+        let factors = Factors {
+            hw: flags & FLAG_HW != 0 || for_hwid.is_some(),
+            phrase: flags & FLAG_PHRASE != 0,
+            password: flags & FLAG_PASSWORD != 0,
+            pq: recipient.is_some(),
+        };
+        archive::pack(PackOpts {
+            inputs,
+            output: PathBuf::from(&output),
+            factors,
+            phrase: secret(phrase)?,
+            password: secret(password)?,
+            recipient,
+            for_hwid,
+            allow_weak: flags & FLAG_ALLOW_WEAK != 0,
+            force: flags & FLAG_FORCE != 0,
+        })?;
+        Ok(output)
+    })
+}
+
+/// Описание архива в JSON: {"format","factors","kdf","pq_id","entries":[...]}.
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_info(archive: *const c_char, out: *mut *mut c_char) -> i32 {
+    guard(out, || unsafe {
+        let i = archive::describe(Path::new(&required(archive, "archive")?))?;
+        Ok(serde_json::json!({
+            "format": i.format, "factors": i.factors, "kdf": i.kdf,
+            "pq_id": i.pq_id, "entries": i.entries
+        })
+        .to_string())
+    })
+}
+
+/// Проверяет и распаковывает архив. Нужные факторы определяются по заголовку архива.
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_unpack(
+    archive: *const c_char,
+    dest: *const c_char,
+    phrase: *const c_char,
+    password: *const c_char,
+    key_path: *const c_char,
+    key_password: *const c_char,
+    out: *mut *mut c_char,
+) -> i32 {
+    guard(out, || unsafe {
+        let archive = required(archive, "archive")?;
+        let dest = required(dest, "dest")?;
+        archive::unpack_with_credentials(
+            Path::new(&archive),
+            Path::new(&dest),
+            Credentials {
+                phrase: secret(phrase)?,
+                password: secret(password)?,
+                key_path: text(key_path)?.map(PathBuf::from),
+                key_password: secret(key_password)?,
+            },
+        )?;
+        Ok(dest)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::{rngs::OsRng, RngCore};
+    use std::ptr::{null, null_mut};
+
+    fn c(s: &str) -> CString {
+        CString::new(s).unwrap()
+    }
+
+    fn take(rc: i32, p: *mut c_char) -> Result<String, String> {
+        let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+        unsafe { zlock_free(p) };
+        if rc == 0 {
+            Ok(s)
+        } else {
+            Err(s)
+        }
+    }
+
+    #[test]
+    fn pack_info_unpack_roundtrip() {
+        let d = std::env::temp_dir().join(format!("zlock-ffi-{}", OsRng.next_u64()));
+        std::fs::create_dir_all(d.join("data")).unwrap();
+        std::fs::write(d.join("data/a.txt"), "привет").unwrap();
+        let (inputs, zip, outdir) = (
+            c(d.join("data").to_str().unwrap()),
+            c(d.join("x.zip").to_str().unwrap()),
+            c(d.join("out").to_str().unwrap()),
+        );
+        let mut out = null_mut();
+
+        let rc = unsafe {
+            zlock_pack(
+                inputs.as_ptr(),
+                zip.as_ptr(),
+                FLAG_PASSWORD,
+                null(),
+                null(),
+                c("пароль-12345").as_ptr(),
+                null(),
+                &mut out,
+            )
+        };
+        take(rc, out).unwrap();
+
+        let rc = unsafe { zlock_info(zip.as_ptr(), &mut out) };
+        let info: serde_json::Value = serde_json::from_str(&take(rc, out).unwrap()).unwrap();
+        assert_eq!(info["factors"], "password");
+        assert_eq!(info["entries"][0], "data/a.txt");
+
+        let rc = unsafe {
+            zlock_unpack(
+                zip.as_ptr(),
+                outdir.as_ptr(),
+                null(),
+                c("не тот").as_ptr(),
+                null(),
+                null(),
+                &mut out,
+            )
+        };
+        assert!(take(rc, out).is_err());
+        assert!(!d.join("out").exists());
+
+        let rc = unsafe {
+            zlock_unpack(
+                zip.as_ptr(),
+                outdir.as_ptr(),
+                null(),
+                c("пароль-12345").as_ptr(),
+                null(),
+                null(),
+                &mut out,
+            )
+        };
+        take(rc, out).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("out/data/a.txt")).unwrap(), "привет");
+    }
+
+    #[test]
+    fn missing_arguments_are_errors_not_crashes() {
+        let mut out = null_mut();
+        let rc = unsafe { zlock_pack(null(), null(), 0, null(), null(), null(), null(), &mut out) };
+        assert!(take(rc, out).unwrap_err().contains("inputs"));
+        let rc = unsafe { zlock_unpack(null(), null(), null(), null(), null(), null(), null_mut()) };
+        assert_eq!(rc, 1); // out == NULL допустим
+    }
+
+    #[test]
+    fn keygen_via_ffi_and_version() {
+        let d = std::env::temp_dir().join(format!("zlock-ffi-k-{}", OsRng.next_u64()));
+        std::fs::create_dir_all(&d).unwrap();
+        let prefix = c(d.join("alice").to_str().unwrap());
+        let mut out = null_mut();
+        let rc = unsafe { zlock_keygen(prefix.as_ptr(), c("keypassword").as_ptr(), 0, &mut out) };
+        let v: serde_json::Value = serde_json::from_str(&take(rc, out).unwrap()).unwrap();
+        assert!(d.join("alice.pub").exists() && d.join("alice.key").exists());
+        assert_eq!(v["id"].as_str().unwrap().len(), 16);
+        assert!(unsafe { CStr::from_ptr(zlock_version()) }
+            .to_str()
+            .unwrap()
+            .starts_with("0."));
+    }
+}

@@ -1,0 +1,46 @@
+<!-- zlock GUI (WinUI 3) — GitHub.com/PsyGioX -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>ZLock.App</RootNamespace>
+    <AssemblyName>ZLock</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <!-- Unpackaged + self-contained: запускается из папки, без MSIX и установки Windows App Runtime -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Version>0.3.0</Version>
+    <Authors>PsyGioX</Authors>
+    <Company>PsyGioX</Company>
+    <Product>zlock</Product>
+    <Copyright>© 2026 PsyGioX — GitHub.com/PsyGioX</Copyright>
+    <RepositoryUrl>https://github.com/PsyGioX/zlock</RepositoryUrl>
+    <!-- Путь к библиотеке ядра; CI передаёт -p:ZlockCoreDll=... -->
+    <ZlockCoreDll Condition="'$(ZlockCoreDll)'==''">$(MSBuildThisFileDirectory)..\..\target\release\zlock_core.dll</ZlockCoreDll>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Версии проверьте и обновите до актуальных (Dependabot настроен на nuget) -->
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250108002" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="$(ZlockCoreDll)" Link="zlock_core.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CheckCoreDll" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(ZlockCoreDll)')"
+           Text="Не найден zlock_core.dll ($(ZlockCoreDll)). Сначала: cargo build --release --lib (target x86_64-pc-windows-msvc)." />
+  </Target>
+</Project>

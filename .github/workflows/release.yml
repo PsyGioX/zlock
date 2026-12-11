@@ -1,0 +1,211 @@
+# zlock release — GitHub.com/PsyGioX
+#
+# Как выпустить релиз (подробнее: docs/RELEASING.md):
+#   A) git tag v0.3.0 && git push origin v0.3.0      → релиз собирается автоматически
+#   B) Actions → Release → Run workflow → version=0.3.0 → тег создаётся автоматически
+#
+# Результат: GitHub Release с CLI (Linux, Windows), GUI (Windows, WinUI 3),
+# файлом SHA256SUMS, таблицей SHA-256 в описании и подписанной аттестацией сборки.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Версия без «v» (совпадает с Cargo.toml и ZLock.App.csproj), например 0.3.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Проверка версии и тега
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then tag="$GITHUB_REF_NAME"; else tag="v${INPUT_VERSION#v}"; fi
+          re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          [[ "$tag" =~ $re ]] || { echo "::error::Неверный формат тега: $tag"; exit 1; }
+          ver="${tag#v}"
+          cargo_ver=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
+          cs_ver=$(grep -m1 -oP '(?<=<Version>)[^<]+' gui/ZLock.App/ZLock.App.csproj)
+          if [[ "$ver" != "$cargo_ver" || "$ver" != "$cs_ver" ]]; then
+            echo "::error::Версии не совпадают: тег=$ver, Cargo.toml=$cargo_ver, ZLock.App.csproj=$cs_ver"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]] && git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::Тег $tag уже существует"; exit 1
+          fi
+          pre=false; [[ "$ver" == *-* ]] && pre=true
+          { echo "tag=$tag"; echo "version=$ver"; echo "prerelease=$pre"; } >> "$GITHUB_OUTPUT"
+          echo "Релиз: $tag (prerelease=$pre), коммит $GITHUB_SHA"
+
+  build-cli:
+    name: CLI · ${{ matrix.target }}
+    needs: prepare
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked --bin zlock --target ${{ matrix.target }}
+      - name: Упаковка (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          name="zlock-cli-${{ needs.prepare.outputs.tag }}-${{ matrix.target }}"
+          mkdir "$name"
+          cp "target/${{ matrix.target }}/release/zlock" LICENSE README.md "$name/"
+          tar -czf "$name.tar.gz" "$name"
+      - name: Упаковка (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = "zlock-cli-${{ needs.prepare.outputs.tag }}-${{ matrix.target }}"
+          New-Item -ItemType Directory $name | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/zlock.exe", LICENSE, README.md $name
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-cli-${{ matrix.target }}
+          path: |
+            zlock-cli-*.tar.gz
+            zlock-cli-*.zip
+          if-no-files-found: error
+
+  build-gui:
+    name: GUI · WinUI 3 (win-x64)
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Ядро (zlock_core.dll)
+        run: cargo build --release --locked --lib --target x86_64-pc-windows-msvc
+      - name: Публикация GUI (self-contained, без MSIX)
+        shell: pwsh
+        run: >
+          dotnet publish gui/ZLock.App/ZLock.App.csproj -c Release -r win-x64 -p:Platform=x64
+          -p:ZlockCoreDll="$env:GITHUB_WORKSPACE\target\x86_64-pc-windows-msvc\release\zlock_core.dll"
+          -o publish
+      - name: Проверка состава и упаковка
+        shell: pwsh
+        run: |
+          foreach ($f in "ZLock.exe", "zlock_core.dll") {
+            if (-not (Test-Path "publish/$f")) { throw "В публикации нет $f" }
+          }
+          Copy-Item LICENSE, README.md publish
+          $name = "zlock-gui-${{ needs.prepare.outputs.tag }}-win-x64"
+          Compress-Archive -Path publish/* -DestinationPath "$name.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-gui-win-x64
+          path: zlock-gui-*.zip
+          if-no-files-found: error
+
+  release:
+    name: Публикация релиза
+    needs: [prepare, build-cli, build-gui]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # создать тег и релиз
+      id-token: write        # подпись аттестации (Sigstore)
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+      - name: SHA-256 и описание релиза
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -l
+          : > SHA256SUMS
+          for f in zlock-*.zip zlock-*.tar.gz; do [[ -f "$f" ]] && sha256sum "$f" >> SHA256SUMS; done
+          [[ -s SHA256SUMS ]] || { echo "::error::Нет файлов для релиза"; exit 1; }
+          cat SHA256SUMS
+          {
+            echo "## zlock ${TAG}"
+            echo
+            echo "| Файл | Назначение |"
+            echo "|---|---|"
+            echo "| \`zlock-gui-*-win-x64.zip\` | Графический интерфейс (WinUI 3), Windows 10 1809+ / 11, x64. Распаковать и запустить \`ZLock.exe\` |"
+            echo "| \`zlock-cli-*-x86_64-pc-windows-msvc.zip\` | Терминальная утилита, Windows x64 |"
+            echo "| \`zlock-cli-*-x86_64-unknown-linux-gnu.tar.gz\` | Терминальная утилита, Linux x64 |"
+            echo
+            echo "### Контрольные суммы SHA-256"
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+            echo
+            echo "**Проверка:** \`sha256sum -c SHA256SUMS\` (Linux) · \`Get-FileHash <файл> -Algorithm SHA256\` (PowerShell)"
+            echo
+            echo "**Происхождение сборки:** \`gh attestation verify <файл> --repo ${GITHUB_REPOSITORY}\`"
+            echo
+            echo "> Бинарники не подписаны сертификатом Authenticode: Windows SmartScreen может показать предупреждение. Сверяйте SHA-256 и аттестацию."
+            echo
+            echo "GitHub.com/PsyGioX"
+          } > ../notes.md
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/zlock-*.zip
+            dist/zlock-*.tar.gz
+            dist/SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: zlock ${{ needs.prepare.outputs.tag }}
+          body_path: notes.md
+          generate_release_notes: true
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/zlock-*.zip
+            dist/zlock-*.tar.gz
+            dist/SHA256SUMS

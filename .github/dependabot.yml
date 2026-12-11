@@ -1,0 +1,12 @@
+# GitHub.com/PsyGioX
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: nuget
+    directory: /gui/ZLock.App
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

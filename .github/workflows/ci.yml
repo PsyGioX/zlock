@@ -1,0 +1,71 @@
+# zlock CI — GitHub.com/PsyGioX
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --release --locked
+
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit --deny warnings
+
+  interop:
+    name: Интероп C# ↔ Rust (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: cargo build --release --locked --lib
+      - run: dotnet build gui/ZLock.Interop.Tests -c Release -o gui/ZLock.Interop.Tests/out
+      - run: |
+          cp target/release/libzlock_core.so gui/ZLock.Interop.Tests/out/
+          dotnet gui/ZLock.Interop.Tests/out/ZLock.Interop.Tests.dll
+
+  gui:
+    name: Сборка WinUI 3 GUI
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: cargo build --release --locked --lib --target x86_64-pc-windows-msvc
+      - name: Сборка GUI
+        shell: pwsh
+        run: >
+          dotnet build gui/ZLock.App/ZLock.App.csproj -c Release -r win-x64 -p:Platform=x64
+          -p:ZlockCoreDll="$env:GITHUB_WORKSPACE\target\x86_64-pc-windows-msvc\release\zlock_core.dll"
