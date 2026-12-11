@@ -38,7 +38,7 @@ zeroize = "1"
 zip = { version = "9", default-features = false, features = ["aes-crypto", "deflate"] }
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.52"
+winreg = "0.56"
 
 [profile.release]
 lto = true
