@@ -23,13 +23,11 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 argon2 = "0.6"
-chacha20poly1305 = "0.10"
-argon2 = "0.5"
 chacha20poly1305 = "0.11"
 clap = { version = "4.5", features = ["derive"] }
 hex = "0.4"
 ml-kem = { version = "0.2", features = ["deterministic"] }
-rand = "0.10"
+rand = "0.8"
 rpassword = "7"
 serde_json = "1"
 sha2 = "0.11"
