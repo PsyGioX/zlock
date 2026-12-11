@@ -190,7 +190,7 @@ jobs:
             echo
             echo "GitHub.com/PsyGioX"
           } > ../notes.md
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/zlock-*.zip
