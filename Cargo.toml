@@ -30,7 +30,7 @@ ml-kem = { version = "0.2", features = ["deterministic"] }
 rand = "0.8"
 rpassword = "7"
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 unicode-normalization = "0.1"
 walkdir = "3"
 x25519-dalek = { version = "3", features = ["static_secrets"] }
