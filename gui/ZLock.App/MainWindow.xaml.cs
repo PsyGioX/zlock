@@ -85,22 +85,77 @@ public sealed partial class MainWindow : Window
     private void ShowInfo()
     {
         if (_info is null) return;
-        InfoText.Text = $"{_info.Format}\n{L.T("Protection")}: {Human(_info.Factors)}\n{_info.Kdf}" +
+        var protection = _info.Factors.Length == 0 ? L.T("none") : Human(_info.Factors);
+        InfoText.Text = $"{_info.Format}\n{L.T("Protection")}: {protection}" +
+                        (_info.Kdf.Length == 0 ? "" : $"\n{_info.Kdf}") +
                         (_info.PqId is null ? "" : $"\n{L.T("Recipient key ID")}: {_info.PqId}") +
-                        "\n" + L.T("File names inside the ZIP are not encrypted.");
+                        "\n" + (_info.Hidden
+                            ? L.T("File names, sizes and file count are hidden; the list appears only after extraction.")
+                            : L.T("File names inside the ZIP are not encrypted."));
     }
 
     // ---------- навигация / состояние ----------
 
     private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
+        var previous = _page;
         _page = (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "pack";
         PackPage.Visibility = _page == "pack" ? Visibility.Visible : Visibility.Collapsed;
         OpenPage.Visibility = _page == "open" ? Visibility.Visible : Visibility.Collapsed;
         KeysPage.Visibility = _page == "keys" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = _page == "settings" ? Visibility.Visible : Visibility.Collapsed;
         AboutPage.Visibility = _page == "about" ? Visibility.Visible : Visibility.Collapsed;
+
+        // Уходя со вкладки, очищаем её поля (пароли, пути, списки) и закрываем сообщение о статусе.
+        if (previous != _page)
+        {
+            ResetPage(previous);
+            Status.IsOpen = false;
+        }
     }
+
+    // ---------- очистка полей ----------
+
+    private void ResetPage(string page)
+    {
+        switch (page)
+        {
+            case "pack": ResetPack(); break;
+            case "open": ResetOpen(); break;
+            case "keys": ResetKeys(); break;
+            case "about": HwidBox.Text = ""; break;
+        }
+    }
+
+    private void ResetPack()
+    {
+        PackItems.Clear();
+        PwSwitch.IsOn = PhSwitch.IsOn = HwSwitch.IsOn = PqSwitch.IsOn = false;
+        Pw.Password = Pw2.Password = Phrase.Password = "";
+        ForHwid.Text = PubPath.Text = OutPath.Text = "";
+        AllowWeak.IsChecked = Overwrite.IsChecked = false;
+    }
+
+    private void ResetOpen()
+    {
+        _info = null;
+        ArchiveEntries.Clear();
+        InfoText.Text = "";
+        ArcPath.Text = DestPath.Text = KeyPath.Text = "";
+        OpPw.Password = OpPhrase.Password = OpKeyPw.Password = "";
+        ApplyRequirements(null);
+    }
+
+    private void ResetKeys()
+    {
+        KeyPrefix.Text = "";
+        KeyPw1.Password = KeyPw2.Password = "";
+        KeyOverwrite.IsChecked = false;
+    }
+
+    private void ClearPack_Click(object sender, RoutedEventArgs e) { ResetPack(); Status.IsOpen = false; }
+    private void ClearOpen_Click(object sender, RoutedEventArgs e) { ResetOpen(); Status.IsOpen = false; }
+    private void ClearKeys_Click(object sender, RoutedEventArgs e) { ResetKeys(); Status.IsOpen = false; }
 
     private void Show(InfoBarSeverity severity, string title, string message)
     {
@@ -234,7 +289,7 @@ public sealed partial class MainWindow : Window
 
     private async void BrowseOut_Click(object sender, RoutedEventArgs e)
     {
-        var (path, existed) = await PickSavePathAsync(L.T("zlock archive"), ".zip", "archive");
+        var (path, existed) = await PickSavePathAsync(L.T("zlock archive"), ".zlock", "archive");
         if (path is null) return;
         OutPath.Text = path;
         if (existed) Overwrite.IsChecked = true;
@@ -264,7 +319,8 @@ public sealed partial class MainWindow : Window
         var pub = PqSwitch.IsOn ? PubPath.Text : null;
 
         await RunAsync(
-            () => { Core.Pack(inputs, output, flags, forHwid, phrase, password, pub); return L.T("Archive created: {0}", output); },
+            // ядро всегда создаёт файл с расширением .zlock и возвращает итоговый путь
+            () => L.T("Archive created: {0}", Core.Pack(inputs, output, flags, forHwid, phrase, password, pub)),
             L.T("Done"),
             _ => { Pw.Password = Pw2.Password = Phrase.Password = ""; });
     }
@@ -282,7 +338,7 @@ public sealed partial class MainWindow : Window
 
     private async void BrowseArchive_Click(object sender, RoutedEventArgs e)
     {
-        var path = await PickOpenFileAsync(".zip");
+        var path = await PickOpenFileAsync(".zlock", ".zip");
         if (path is null) return;
         ArcPath.Text = path;
         await LoadInfoAsync();

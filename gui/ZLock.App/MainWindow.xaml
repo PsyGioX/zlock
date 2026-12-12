@@ -112,8 +112,11 @@
                             </StackPanel>
                         </Border>
 
-                        <Button Content="Create archive" Style="{StaticResource AccentButtonStyle}"
-                                HorizontalAlignment="Left" Padding="28,10" Click="CreateArchive_Click" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Create archive" Style="{StaticResource AccentButtonStyle}"
+                                    Padding="28,10" Click="CreateArchive_Click" />
+                            <Button Content="Clear all fields" Padding="20,10" Click="ClearPack_Click" />
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
 
@@ -132,7 +135,7 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="ArcPath" Header="zlock archive (.zip)" />
+                                    <TextBox x:Name="ArcPath" Header="Archive (.zlock or .zip)" />
                                     <Button Grid.Column="1" Content="Browse…" VerticalAlignment="Bottom" Click="BrowseArchive_Click" />
                                     <Button Grid.Column="2" Content="Show contents" VerticalAlignment="Bottom" Click="LoadInfo_Click" />
                                 </Grid>
@@ -174,8 +177,11 @@
                             </Grid>
                         </Border>
 
-                        <Button Content="Verify and extract" Style="{StaticResource AccentButtonStyle}"
-                                HorizontalAlignment="Left" Padding="28,10" Click="Unpack_Click" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Verify and extract" Style="{StaticResource AccentButtonStyle}"
+                                    Padding="28,10" Click="Unpack_Click" />
+                            <Button Content="Clear all fields" Padding="20,10" Click="ClearOpen_Click" />
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
 
@@ -201,8 +207,11 @@
                                 <CheckBox x:Name="KeyOverwrite" Content="Overwrite existing files" />
                             </StackPanel>
                         </Border>
-                        <Button Content="Create key pair" Style="{StaticResource AccentButtonStyle}"
-                                HorizontalAlignment="Left" Padding="28,10" Click="Keygen_Click" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Create key pair" Style="{StaticResource AccentButtonStyle}"
+                                    Padding="28,10" Click="Keygen_Click" />
+                            <Button Content="Clear all fields" Padding="20,10" Click="ClearKeys_Click" />
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
 

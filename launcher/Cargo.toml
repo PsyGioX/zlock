@@ -1,0 +1,25 @@
+# zlock launcher — GitHub.com/PsyGioX
+# Крошечный ZLock.exe для корня архива GUI: запускает app\ZLock.exe, чтобы в корне не лежали десятки DLL.
+[package]
+name = "zlock-launcher"
+version = "0.3.2"
+edition = "2021"
+rust-version = "1.89"
+authors = ["PsyGioX <https://github.com/PsyGioX>"]
+description = "Launcher for ZLock Vault: starts app/ZLock.exe so the release root stays clean"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "ZLock"
+path = "src/main.rs"
+
+# Отдельный пакет: не входит в сборку ядра и CLI
+[workspace]
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

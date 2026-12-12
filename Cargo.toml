@@ -1,7 +1,7 @@
 # zlock — GitHub.com/PsyGioX
 [package]
 name = "zlock"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 rust-version = "1.89"
 authors = ["PsyGioX <https://github.com/PsyGioX>"]
@@ -25,6 +25,7 @@ anyhow = "1"
 argon2 = "0.6"
 chacha20poly1305 = "0.11"
 clap = { version = "4.5", features = ["derive"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 hex = "0.4"
 ml-kem = { version = "0.2", features = ["deterministic"] }
 rand = "0.8"
@@ -35,7 +36,19 @@ unicode-normalization = "0.1"
 walkdir = "3"
 x25519-dalek = { version = "3", features = ["static_secrets"] }
 zeroize = "1"
-zip = { version = "9", default-features = false, features = ["aes-crypto", "deflate"] }
+# Чтение любых ZIP: Stored/Deflate/Deflate64/BZip2/LZMA/XZ/PPMd/Zstd/legacy (shrink, reduce, implode),
+# шифрование ZipCrypto и WinZip AES. Свои архивы пишутся только Deflate + AES-256.
+zip = { version = "9", default-features = false, features = [
+    "aes-crypto",
+    "deflate",
+    "deflate64",
+    "bzip2",
+    "lzma",
+    "xz",
+    "ppmd",
+    "zstd",
+    "legacy-zip",
+] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

@@ -128,6 +128,7 @@ pub unsafe extern "C" fn zlock_keygen(
 }
 
 /// Создаёт архив. `inputs` — пути через '\n'. `flags` — FLAG_*.
+/// Расширение результата всегда `.zlock` (`.zip` заменяется); в `*out` — итоговый путь.
 /// Факторы pq определяется непустым `recipient` (путь к .pub); `for_hwid` включает hw.
 ///
 /// # Safety
@@ -159,7 +160,7 @@ pub unsafe extern "C" fn zlock_pack(
             password: flags & FLAG_PASSWORD != 0,
             pq: recipient.is_some(),
         };
-        archive::pack(PackOpts {
+        let created = archive::pack(PackOpts {
             inputs,
             output: PathBuf::from(&output),
             factors,
@@ -170,11 +171,13 @@ pub unsafe extern "C" fn zlock_pack(
             allow_weak: flags & FLAG_ALLOW_WEAK != 0,
             force: flags & FLAG_FORCE != 0,
         })?;
-        Ok(output)
+        Ok(created.to_string_lossy().into_owned())
     })
 }
 
-/// Описание архива в JSON: {"format","factors","kdf","pq_id","entries":[...]}.
+/// Описание архива в JSON: {"format","factors","kdf","pq_id","entries":[...],"generic","hidden"}.
+/// `hidden: true` (ZLOCK3) — имена и число файлов зашифрованы, `entries` пуст.
+/// `generic: true` — обычный ZIP (не zlock); пароль в нём — это `password`.
 ///
 /// # Safety
 /// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
@@ -184,13 +187,14 @@ pub unsafe extern "C" fn zlock_info(archive: *const c_char, out: *mut *mut c_cha
         let i = archive::describe(Path::new(&required(archive, "archive")?))?;
         Ok(serde_json::json!({
             "format": i.format, "factors": i.factors, "kdf": i.kdf,
-            "pq_id": i.pq_id, "entries": i.entries
+            "pq_id": i.pq_id, "entries": i.entries, "generic": i.generic, "hidden": i.hidden
         })
         .to_string())
     })
 }
 
-/// Проверяет и распаковывает архив. Нужные факторы определяются по заголовку архива.
+/// Проверяет и распаковывает архив zlock или любой обычный ZIP.
+/// Нужные факторы определяются по заголовку архива (у обычного ZIP — только `password`).
 ///
 /// # Safety
 /// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
@@ -246,7 +250,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("zlock-ffi-{}", OsRng.next_u64()));
         std::fs::create_dir_all(d.join("data")).unwrap();
         std::fs::write(d.join("data/a.txt"), "привет").unwrap();
-        let (inputs, zip, outdir) = (
+        let (inputs, req, outdir) = (
             c(d.join("data").to_str().unwrap()),
             c(d.join("x.zip").to_str().unwrap()),
             c(d.join("out").to_str().unwrap()),
@@ -256,7 +260,7 @@ mod tests {
         let rc = unsafe {
             zlock_pack(
                 inputs.as_ptr(),
-                zip.as_ptr(),
+                req.as_ptr(),
                 FLAG_PASSWORD,
                 null(),
                 null(),
@@ -265,12 +269,18 @@ mod tests {
                 &mut out,
             )
         };
-        take(rc, out).unwrap();
+        // запрошено x.zip, создан x.zlock — путь возвращается из вызова
+        let made = take(rc, out).unwrap();
+        assert!(made.ends_with("x.zlock") && d.join("x.zlock").exists() && !d.join("x.zip").exists());
+        let zip = c(&made);
 
         let rc = unsafe { zlock_info(zip.as_ptr(), &mut out) };
         let info: serde_json::Value = serde_json::from_str(&take(rc, out).unwrap()).unwrap();
         assert_eq!(info["factors"], "password");
-        assert_eq!(info["entries"][0], "data/a.txt");
+        assert_eq!(info["generic"], false);
+        // ZLOCK3: имена и число файлов скрыты до распаковки
+        assert_eq!(info["hidden"], true);
+        assert_eq!(info["entries"].as_array().unwrap().len(), 0);
 
         let rc = unsafe {
             zlock_unpack(

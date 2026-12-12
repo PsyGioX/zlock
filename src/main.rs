@@ -31,7 +31,7 @@ enum Cmd {
         /// Files and folders to pack
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
-        /// Path of the archive to create
+        /// Path of the archive to create (the .zlock extension is added or replaces .zip)
         #[arg(short, long)]
         output: PathBuf,
         #[command(flatten)]
@@ -49,7 +49,7 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Verify integrity and extract an archive
+    /// Verify and extract a .zlock archive or any standard ZIP
     Unpack {
         archive: PathBuf,
         /// Destination folder
@@ -116,7 +116,10 @@ const HELP_RU: &[(&str, &str)] = &[
     ),
     ("Create a protected archive", "Создать защищённый архив"),
     ("Files and folders to pack", "Файлы и папки для упаковки"),
-    ("Path of the archive to create", "Путь к создаваемому архиву"),
+    (
+        "Path of the archive to create (the .zlock extension is added or replaces .zip)",
+        "Путь к создаваемому архиву (расширение .zlock добавится или заменит .zip)",
+    ),
     (
         "Encrypt to the recipient's post-quantum public key (.pub)",
         "Зашифровать на постквантовый публичный ключ получателя (.pub)",
@@ -131,8 +134,8 @@ const HELP_RU: &[(&str, &str)] = &[
     ),
     ("Overwrite an existing archive", "Перезаписать существующий архив"),
     (
-        "Verify integrity and extract an archive",
-        "Проверить целостность и распаковать архив",
+        "Verify and extract a .zlock archive or any standard ZIP",
+        "Проверить и распаковать архив .zlock или любой обычный ZIP",
     ),
     ("Destination folder", "Папка назначения"),
     (
@@ -213,9 +216,9 @@ fn run() -> Result<()> {
             } else {
                 None
             };
-            archive::pack(PackOpts {
+            let created = archive::pack(PackOpts {
                 inputs,
-                output: output.clone(),
+                output,
                 factors: f,
                 phrase,
                 password,
@@ -229,37 +232,56 @@ fn run() -> Result<()> {
                 tr!(
                     "Done: {} (factors: {})",
                     "Готово: {} (факторы: {})",
-                    output.display(),
+                    created.display(),
                     f.to_tag()
                 )
             );
             Ok(())
         }
         Cmd::Unpack { archive, dest, key } => {
-            let h = archive::read_header(&archive)?;
-            eprintln!("{}", tr!("Required factors: {}", "Требуемые факторы: {}", h.f.to_tag()));
-            let phrase = if h.f.phrase {
-                Some(ask(
-                    &tr!("Secret phrase: ", "Секретная фраза: "),
-                    "ZLOCK_PHRASE",
-                    false,
-                )?)
-            } else {
-                None
-            };
-            let password = if h.f.password {
-                Some(ask(&tr!("Password: ", "Пароль: "), "ZLOCK_PASSWORD", false)?)
-            } else {
-                None
-            };
-            let key_password = if h.f.pq {
-                Some(ask(
-                    &tr!("Key password: ", "Пароль ключа: "),
-                    "ZLOCK_KEY_PASSWORD",
-                    false,
-                )?)
-            } else {
-                None
+            let (phrase, password, key_password) = match archive::detect(&archive)? {
+                archive::Kind::Zlock(h) => {
+                    eprintln!("{}", tr!("Required factors: {}", "Требуемые факторы: {}", h.f.to_tag()));
+                    let phrase = if h.f.phrase {
+                        Some(ask(
+                            &tr!("Secret phrase: ", "Секретная фраза: "),
+                            "ZLOCK_PHRASE",
+                            false,
+                        )?)
+                    } else {
+                        None
+                    };
+                    let password = if h.f.password {
+                        Some(ask(&tr!("Password: ", "Пароль: "), "ZLOCK_PASSWORD", false)?)
+                    } else {
+                        None
+                    };
+                    let key_password = if h.f.pq {
+                        Some(ask(
+                            &tr!("Key password: ", "Пароль ключа: "),
+                            "ZLOCK_KEY_PASSWORD",
+                            false,
+                        )?)
+                    } else {
+                        None
+                    };
+                    (phrase, password, key_password)
+                }
+                archive::Kind::Plain { encrypted } => {
+                    eprintln!(
+                        "{}",
+                        tr!(
+                            "Standard ZIP (not created by zlock): integrity is checked by CRC only",
+                            "Обычный ZIP (не создан zlock): целостность проверяется только по CRC"
+                        )
+                    );
+                    let password = if encrypted {
+                        Some(ask(&tr!("ZIP password: ", "Пароль ZIP: "), "ZLOCK_PASSWORD", false)?)
+                    } else {
+                        None
+                    };
+                    (None, password, None)
+                }
             };
             archive::unpack_with_credentials(
                 &archive,
@@ -284,8 +306,17 @@ fn run() -> Result<()> {
         Cmd::Info { archive } => {
             let i = archive::describe(&archive)?;
             println!("{}", tr!("Format:   {}", "Формат:   {}", i.format));
-            println!("{}", tr!("Factors:  {}", "Факторы:  {}", i.factors));
-            println!("{}", i.kdf);
+            if i.generic {
+                let enc = if i.factors.is_empty() {
+                    tr!("no", "нет")
+                } else {
+                    tr!("yes (password)", "да (пароль)")
+                };
+                println!("{}", tr!("Encrypted: {}", "Шифрование: {}", enc));
+            } else {
+                println!("{}", tr!("Factors:  {}", "Факторы:  {}", i.factors));
+                println!("{}", i.kdf);
+            }
             if let Some(id) = &i.pq_id {
                 println!(
                     "{}",
@@ -295,16 +326,26 @@ fn run() -> Result<()> {
                     )
                 );
             }
-            println!(
-                "{}",
-                tr!(
-                    "Entries:  {} (names are not encrypted in ZIP)",
-                    "Записей:  {} (имена в ZIP не шифруются)",
-                    i.entries.len()
-                )
-            );
-            for n in &i.entries {
-                println!("  {n}");
+            if i.hidden {
+                println!(
+                    "{}",
+                    tr!(
+                        "Entries:  hidden (names, sizes and file count are encrypted)",
+                        "Записи:   скрыты (имена, размеры и число файлов зашифрованы)"
+                    )
+                );
+            } else {
+                println!(
+                    "{}",
+                    tr!(
+                        "Entries:  {} (names are not encrypted in ZIP)",
+                        "Записей:  {} (имена в ZIP не шифруются)",
+                        i.entries.len()
+                    )
+                );
+                for n in &i.entries {
+                    println!("  {n}");
+                }
             }
             Ok(())
         }

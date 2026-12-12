@@ -25,6 +25,10 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --release --locked
+      - name: Лаунчер GUI (fmt, clippy)
+        run: |
+          cargo fmt --check --manifest-path launcher/Cargo.toml
+          cargo clippy --locked --manifest-path launcher/Cargo.toml -- -D warnings
 
   audit:
     name: cargo audit
@@ -64,6 +68,8 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - run: cargo build --release --locked --lib --target x86_64-pc-windows-msvc
+      - name: Сборка лаунчера
+        run: cargo build --release --locked --manifest-path launcher/Cargo.toml --target x86_64-pc-windows-msvc
       - name: Сборка GUI
         shell: pwsh
         run: >

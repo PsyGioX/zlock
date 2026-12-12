@@ -19,8 +19,11 @@ public sealed record ArchiveInfo(
     [property: JsonPropertyName("factors")] string Factors,
     [property: JsonPropertyName("kdf")] string Kdf,
     [property: JsonPropertyName("pq_id")] string? PqId,
-    [property: JsonPropertyName("entries")] string[] Entries)
+    [property: JsonPropertyName("entries")] string[] Entries,
+    [property: JsonPropertyName("generic")] bool Generic = false,
+    [property: JsonPropertyName("hidden")] bool Hidden = false)
 {
+    /// true — обычный ZIP (не архив zlock): из защиты возможен только пароль, целостность — по CRC.
     public bool NeedsHardware => Factors.Split(',').Contains("hw");
     public bool NeedsPhrase => Factors.Split(',').Contains("phrase");
     public bool NeedsPassword => Factors.Split(',').Contains("password");

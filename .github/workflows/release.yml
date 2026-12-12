@@ -1,8 +1,8 @@
 # zlock release — GitHub.com/PsyGioX
 #
 # Как выпустить релиз (подробнее: docs/RELEASING.md):
-#   A) git tag v0.3.1 && git push origin v0.3.1      → релиз собирается автоматически
-#   B) Actions → Release → Run workflow → version=0.3.1 → тег создаётся автоматически
+#   A) git tag v0.3.2 && git push origin v0.3.2      → релиз собирается автоматически
+#   B) Actions → Release → Run workflow → version=0.3.2 → тег создаётся автоматически
 #
 # Результат: GitHub Release с CLI (Linux, Windows), GUI (Windows, WinUI 3),
 # файлом SHA256SUMS, таблицей SHA-256 в описании и подписанной аттестацией сборки.
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Версия без «v» (совпадает с Cargo.toml и ZLock.App.csproj), например 0.3.1"
+        description: "Версия без «v» (совпадает с Cargo.toml и ZLock.App.csproj), например 0.3.2"
         required: true
         type: string
 
@@ -50,8 +50,9 @@ jobs:
           ver="${tag#v}"
           cargo_ver=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
           cs_ver=$(grep -m1 -oP '(?<=<Version>)[^<]+' gui/ZLock.App/ZLock.App.csproj)
-          if [[ "$ver" != "$cargo_ver" || "$ver" != "$cs_ver" ]]; then
-            echo "::error::Версии не совпадают: тег=$ver, Cargo.toml=$cargo_ver, ZLock.App.csproj=$cs_ver"
+          launcher_ver=$(grep -m1 '^version' launcher/Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
+          if [[ "$ver" != "$cargo_ver" || "$ver" != "$cs_ver" || "$ver" != "$launcher_ver" ]]; then
+            echo "::error::Версии не совпадают: тег=$ver, Cargo.toml=$cargo_ver, ZLock.App.csproj=$cs_ver, launcher/Cargo.toml=$launcher_ver"
             exit 1
           fi
           if [[ "$GITHUB_REF_TYPE" != "tag" ]] && git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
@@ -126,15 +127,24 @@ jobs:
           dotnet publish gui/ZLock.App/ZLock.App.csproj -c Release -r win-x64 -p:Platform=x64
           -p:ZlockCoreDll="$env:GITHUB_WORKSPACE\target\x86_64-pc-windows-msvc\release\zlock_core.dll"
           -o publish
+      - name: Лаунчер (ZLock.exe в корне архива)
+        run: cargo build --release --locked --manifest-path launcher/Cargo.toml --target x86_64-pc-windows-msvc
       - name: Проверка состава и упаковка
         shell: pwsh
         run: |
           foreach ($f in "ZLock.exe", "zlock_core.dll") {
             if (-not (Test-Path "publish/$f")) { throw "В публикации нет $f" }
           }
-          Copy-Item LICENSE, README.md publish
+          $launcher = "launcher/target/x86_64-pc-windows-msvc/release/ZLock.exe"
+          if (-not (Test-Path $launcher)) { throw "Не собран лаунчер $launcher" }
+          # Корень архива: ZLock.exe (лаунчер), app/ (программа и библиотеки), docs/ (README, LICENSE)
           $name = "zlock-gui-${{ needs.prepare.outputs.tag }}-win-x64"
-          Compress-Archive -Path publish/* -DestinationPath "$name.zip"
+          $pkg = "pkg"
+          New-Item -ItemType Directory "$pkg/app", "$pkg/docs" -Force | Out-Null
+          Copy-Item "publish/*" "$pkg/app" -Recurse
+          Copy-Item $launcher "$pkg/ZLock.exe"
+          Copy-Item LICENSE, README.md "$pkg/docs"
+          Compress-Archive -Path "$pkg/*" -DestinationPath "$name.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: dist-gui-win-x64
@@ -172,7 +182,7 @@ jobs:
             echo
             echo "| Файл | Назначение |"
             echo "|---|---|"
-            echo "| \`zlock-gui-*-win-x64.zip\` | Графический интерфейс (WinUI 3), Windows 10 1809+ / 11, x64. Распаковать и запустить \`ZLock.exe\` |"
+            echo "| \`zlock-gui-*-win-x64.zip\` | Графический интерфейс (WinUI 3), Windows 10 1809+ / 11, x64. Распаковать и запустить \`ZLock.exe\` (программа лежит в папке \`app\`, документы — в \`docs\`) |"
             echo "| \`zlock-cli-*-x86_64-pc-windows-msvc.zip\` | Терминальная утилита, Windows x64 |"
             echo "| \`zlock-cli-*-x86_64-unknown-linux-gnu.tar.gz\` | Терминальная утилита, Linux x64 |"
             echo
