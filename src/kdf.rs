@@ -46,7 +46,10 @@ impl Factors {
                 "phrase" => &mut f.phrase,
                 "password" => &mut f.password,
                 "pq" => &mut f.pq,
-                other => bail!(tr!("unknown factor in header: {other:?}", "неизвестный фактор в заголовке: {other:?}")),
+                other => bail!(tr!(
+                    "unknown factor in header: {other:?}",
+                    "неизвестный фактор в заголовке: {other:?}"
+                )),
             };
             if *slot {
                 bail!(tr!("factor {t} is listed twice", "фактор {t} указан дважды"));
@@ -87,10 +90,16 @@ impl KdfParams {
     pub fn parse(s: &str) -> Result<Self> {
         let v = s.split(',').map(str::parse).collect::<Result<Vec<u32>, _>>()?;
         let [m_kib, t, p] = v[..] else {
-            bail!(tr!("invalid Argon2 parameter format", "неверный формат параметров Argon2"))
+            bail!(tr!(
+                "invalid Argon2 parameter format",
+                "неверный формат параметров Argon2"
+            ))
         };
         if !(19 * 1024..=1024 * 1024).contains(&m_kib) || !(1..=10).contains(&t) || !(1..=8).contains(&p) {
-            bail!(tr!("Argon2 parameters are out of range", "параметры Argon2 вне допустимых пределов"));
+            bail!(tr!(
+                "Argon2 parameters are out of range",
+                "параметры Argon2 вне допустимых пределов"
+            ));
         }
         Ok(Self { m_kib, t, p })
     }
@@ -141,7 +150,10 @@ pub fn build_secrets(
             Some(h) => {
                 let h = h.trim().to_lowercase();
                 if h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    bail!(tr!("HWID: expected 64 hex characters (output of `zlock hwid`)", "HWID: ожидается 64 hex-символа (вывод `zlock hwid`)"));
+                    bail!(tr!(
+                        "HWID: expected 64 hex characters (output of `zlock hwid`)",
+                        "HWID: ожидается 64 hex-символа (вывод `zlock hwid`)"
+                    ));
                 }
                 h
             }
@@ -151,14 +163,20 @@ pub fn build_secrets(
     if f.phrase {
         let p = normalize_phrase(phrase.context(tr!("the secret phrase is missing", "не задана секретная фраза"))?);
         if p.is_empty() || (strict && p.split(' ').count() < 4) {
-            bail!(tr!("the phrase must have at least 4 words", "фраза должна содержать минимум 4 слова"));
+            bail!(tr!(
+                "the phrase must have at least 4 words",
+                "фраза должна содержать минимум 4 слова"
+            ));
         }
         s.phrase = Some(p);
     }
     if f.password {
         let p = normalize_password(password.context(tr!("the password is missing", "не задан пароль"))?);
         if p.is_empty() || (strict && p.chars().count() < 8) {
-            bail!(tr!("the password must be at least 8 characters", "пароль должен быть не короче 8 символов"));
+            bail!(tr!(
+                "the password must be at least 8 characters",
+                "пароль должен быть не короче 8 символов"
+            ));
         }
         s.password = Some(p);
     }

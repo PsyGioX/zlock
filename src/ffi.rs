@@ -11,9 +11,9 @@
 //  * panic перехватывается и превращается в ошибку (в профиле НЕ должно быть panic=abort).
 #![allow(unsafe_code)]
 
-use crate::tr;
 use crate::archive::{self, Credentials, PackOpts};
 use crate::kdf::Factors;
+use crate::tr;
 use crate::{hwid, pq};
 use anyhow::{anyhow, Result};
 use std::ffi::{c_char, CStr, CString};
@@ -60,7 +60,13 @@ fn finish(r: Result<String>, out: *mut *mut c_char) -> i32 {
 fn guard(out: *mut *mut c_char, f: impl FnOnce() -> Result<String>) -> i32 {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(r) => finish(r, out),
-        Err(_) => finish(Err(anyhow!(tr!("internal zlock error (panic)", "внутренняя ошибка zlock (panic)"))), out),
+        Err(_) => finish(
+            Err(anyhow!(tr!(
+                "internal zlock error (panic)",
+                "внутренняя ошибка zlock (panic)"
+            ))),
+            out,
+        ),
     }
 }
 
@@ -114,7 +120,8 @@ pub unsafe extern "C" fn zlock_keygen(
 ) -> i32 {
     guard(out, || unsafe {
         let prefix = required(prefix, "prefix")?;
-        let pw = secret(key_password)?.ok_or_else(|| anyhow!(tr!("key password is missing", "не задан пароль ключа")))?;
+        let pw =
+            secret(key_password)?.ok_or_else(|| anyhow!(tr!("key password is missing", "не задан пароль ключа")))?;
         let (p, k, id) = pq::keygen_files(Path::new(&prefix), &pw, force != 0)?;
         Ok(serde_json::json!({ "pub": p, "key": k, "id": id }).to_string())
     })

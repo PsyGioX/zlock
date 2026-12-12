@@ -2,13 +2,13 @@
 // Автор: PsyGioX | GitHub.com/PsyGioX
 // SPDX-License-Identifier: MIT
 
-use zlock_core::tr;
 use anyhow::{bail, Result};
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::path::PathBuf;
 use zeroize::Zeroizing;
 use zlock_core::archive::{self, Credentials, PackOpts};
 use zlock_core::kdf::Factors;
+use zlock_core::tr;
 use zlock_core::{hwid, i18n, pq, WATERMARK};
 
 #[derive(Parser)]
@@ -90,7 +90,13 @@ struct FactorArgs {
 /// Значение берётся из переменной окружения (для скриптов) или скрытым вводом.
 fn ask(prompt: &str, env: &str, confirm: bool) -> Result<Zeroizing<String>> {
     if let Ok(v) = std::env::var(env) {
-        eprintln!("{}", tr!("⚠ {env} was read from the environment (visible to this user's processes)", "⚠ {env} взят из окружения (виден процессам этого пользователя)"));
+        eprintln!(
+            "{}",
+            tr!(
+                "⚠ {env} was read from the environment (visible to this user's processes)",
+                "⚠ {env} взят из окружения (виден процессам этого пользователя)"
+            )
+        );
         return Ok(Zeroizing::new(v));
     }
     let a = Zeroizing::new(rpassword::prompt_password(prompt)?);
@@ -104,21 +110,48 @@ fn ask(prompt: &str, env: &str, confirm: bool) -> Result<Zeroizing<String>> {
 }
 
 const HELP_RU: &[(&str, &str)] = &[
-    ("ZIP (AES-256) protected by hardware, phrase, password and an ML-KEM-768 + X25519 post-quantum key", "ZIP (AES-256) с защитой по железу, фразе, паролю и постквантовым ключом ML-KEM-768 + X25519"),
+    (
+        "ZIP (AES-256) protected by hardware, phrase, password and an ML-KEM-768 + X25519 post-quantum key",
+        "ZIP (AES-256) с защитой по железу, фразе, паролю и постквантовым ключом ML-KEM-768 + X25519",
+    ),
     ("Create a protected archive", "Создать защищённый архив"),
     ("Files and folders to pack", "Файлы и папки для упаковки"),
     ("Path of the archive to create", "Путь к создаваемому архиву"),
-    ("Encrypt to the recipient's post-quantum public key (.pub)", "Зашифровать на постквантовый публичный ключ получателя (.pub)"),
-    ("Bind to another machine (its `zlock hwid` value)", "Привязать к другой машине (значение `zlock hwid`, полученное на ней)"),
-    ("Allow weak hardware-only protection", "Разрешить слабую защиту только по железу"),
+    (
+        "Encrypt to the recipient's post-quantum public key (.pub)",
+        "Зашифровать на постквантовый публичный ключ получателя (.pub)",
+    ),
+    (
+        "Bind to another machine (its `zlock hwid` value)",
+        "Привязать к другой машине (значение `zlock hwid`, полученное на ней)",
+    ),
+    (
+        "Allow weak hardware-only protection",
+        "Разрешить слабую защиту только по железу",
+    ),
     ("Overwrite an existing archive", "Перезаписать существующий архив"),
-    ("Verify integrity and extract an archive", "Проверить целостность и распаковать архив"),
+    (
+        "Verify integrity and extract an archive",
+        "Проверить целостность и распаковать архив",
+    ),
     ("Destination folder", "Папка назначения"),
-    ("Post-quantum secret key (.key), if the archive is encrypted to a key", "Секретный постквантовый ключ (.key), если архив зашифрован на ключ"),
-    ("Show protection settings and entries", "Показать параметры защиты и список записей"),
+    (
+        "Post-quantum secret key (.key), if the archive is encrypted to a key",
+        "Секретный постквантовый ключ (.key), если архив зашифрован на ключ",
+    ),
+    (
+        "Show protection settings and entries",
+        "Показать параметры защиты и список записей",
+    ),
     ("Show the HWID of this machine", "Показать HWID этой машины"),
-    ("Create a post-quantum key pair (PREFIX.pub and PREFIX.key)", "Создать постквантовую пару ключей (PREFIX.pub и PREFIX.key)"),
-    ("Key file name prefix (no extension)", "Префикс имени файлов ключа (без расширения)"),
+    (
+        "Create a post-quantum key pair (PREFIX.pub and PREFIX.key)",
+        "Создать постквантовую пару ключей (PREFIX.pub и PREFIX.key)",
+    ),
+    (
+        "Key file name prefix (no extension)",
+        "Префикс имени файлов ключа (без расширения)",
+    ),
     ("Overwrite existing files", "Перезаписать существующие файлы"),
     ("Bind to the hardware of this machine", "Привязка к железу этой машины"),
     ("Protect with a secret phrase", "Защита секретной фразой"),
@@ -191,14 +224,26 @@ fn run() -> Result<()> {
                 allow_weak,
                 force,
             })?;
-            println!("{}", tr!("Done: {} (factors: {})", "Готово: {} (факторы: {})", output.display(), f.to_tag()));
+            println!(
+                "{}",
+                tr!(
+                    "Done: {} (factors: {})",
+                    "Готово: {} (факторы: {})",
+                    output.display(),
+                    f.to_tag()
+                )
+            );
             Ok(())
         }
         Cmd::Unpack { archive, dest, key } => {
             let h = archive::read_header(&archive)?;
             eprintln!("{}", tr!("Required factors: {}", "Требуемые факторы: {}", h.f.to_tag()));
             let phrase = if h.f.phrase {
-                Some(ask(&tr!("Secret phrase: ", "Секретная фраза: "), "ZLOCK_PHRASE", false)?)
+                Some(ask(
+                    &tr!("Secret phrase: ", "Секретная фраза: "),
+                    "ZLOCK_PHRASE",
+                    false,
+                )?)
             } else {
                 None
             };
@@ -208,7 +253,11 @@ fn run() -> Result<()> {
                 None
             };
             let key_password = if h.f.pq {
-                Some(ask(&tr!("Key password: ", "Пароль ключа: "), "ZLOCK_KEY_PASSWORD", false)?)
+                Some(ask(
+                    &tr!("Key password: ", "Пароль ключа: "),
+                    "ZLOCK_KEY_PASSWORD",
+                    false,
+                )?)
             } else {
                 None
             };
@@ -222,7 +271,14 @@ fn run() -> Result<()> {
                     key_password,
                 },
             )?;
-            println!("{}", tr!("Verified and extracted to {}", "Проверено и распаковано в {}", dest.display()));
+            println!(
+                "{}",
+                tr!(
+                    "Verified and extracted to {}",
+                    "Проверено и распаковано в {}",
+                    dest.display()
+                )
+            );
             Ok(())
         }
         Cmd::Info { archive } => {
@@ -231,9 +287,22 @@ fn run() -> Result<()> {
             println!("{}", tr!("Factors:  {}", "Факторы:  {}", i.factors));
             println!("{}", i.kdf);
             if let Some(id) = &i.pq_id {
-                println!("{}", tr!("PQ key:   ML-KEM-768 + X25519, ID {id}", "PQ-ключ:  ML-KEM-768 + X25519, ID {id}"));
+                println!(
+                    "{}",
+                    tr!(
+                        "PQ key:   ML-KEM-768 + X25519, ID {id}",
+                        "PQ-ключ:  ML-KEM-768 + X25519, ID {id}"
+                    )
+                );
             }
-            println!("{}", tr!("Entries:  {} (names are not encrypted in ZIP)", "Записей:  {} (имена в ZIP не шифруются)", i.entries.len()));
+            println!(
+                "{}",
+                tr!(
+                    "Entries:  {} (names are not encrypted in ZIP)",
+                    "Записей:  {} (имена в ZIP не шифруются)",
+                    i.entries.len()
+                )
+            );
             for n in &i.entries {
                 println!("  {n}");
             }
@@ -244,10 +313,28 @@ fn run() -> Result<()> {
             Ok(())
         }
         Cmd::Keygen { out, force } => {
-            let pw = ask(&tr!("Password for the secret key: ", "Пароль для секретного ключа: "), "ZLOCK_KEY_PASSWORD", true)?;
+            let pw = ask(
+                &tr!("Password for the secret key: ", "Пароль для секретного ключа: "),
+                "ZLOCK_KEY_PASSWORD",
+                true,
+            )?;
             let (p, k, id) = pq::keygen_files(&out, &pw, force)?;
-            println!("{}", tr!("Public key:  {} (safe to share)", "Публичный ключ:  {} (можно передавать)", p.display()));
-            println!("{}", tr!("Secret key:  {} (keep private!)", "Секретный ключ:  {} (храните в тайне!)", k.display()));
+            println!(
+                "{}",
+                tr!(
+                    "Public key:  {} (safe to share)",
+                    "Публичный ключ:  {} (можно передавать)",
+                    p.display()
+                )
+            );
+            println!(
+                "{}",
+                tr!(
+                    "Secret key:  {} (keep private!)",
+                    "Секретный ключ:  {} (храните в тайне!)",
+                    k.display()
+                )
+            );
             println!("{}", tr!("Key ID:      {id}", "ID ключа:        {id}"));
             Ok(())
         }

@@ -6,8 +6,8 @@
 // читаются любым локальным пользователем, поэтому одиночный фактор --hw
 // по умолчанию запрещён (см. docs/SECURITY_AUDIT.md, ZL-02).
 
-#[cfg(not(windows))]
 use crate::tr;
+#[cfg(not(windows))]
 use anyhow::bail;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
@@ -22,7 +22,10 @@ fn raw_machine_id() -> Result<String> {
             }
         }
     }
-    bail!(tr!("could not read /etc/machine-id", "не удалось прочитать /etc/machine-id"))
+    bail!(tr!(
+        "could not read /etc/machine-id",
+        "не удалось прочитать /etc/machine-id"
+    ))
 }
 
 #[cfg(windows)]
@@ -32,14 +35,22 @@ fn raw_machine_id() -> Result<String> {
     use winreg::RegKey;
     let key = RegKey::predef(HKEY_LOCAL_MACHINE)
         .open_subkey_with_flags(r"SOFTWARE\Microsoft\Cryptography", KEY_READ | KEY_WOW64_64KEY)
-        .context(tr!("no access to HKLM\\SOFTWARE\\Microsoft\\Cryptography", "нет доступа к HKLM\\SOFTWARE\\Microsoft\\Cryptography"))?;
-    let guid: String = key.get_value("MachineGuid").context(tr!("MachineGuid not found", "не найден MachineGuid"))?;
+        .context(tr!(
+            "no access to HKLM\\SOFTWARE\\Microsoft\\Cryptography",
+            "нет доступа к HKLM\\SOFTWARE\\Microsoft\\Cryptography"
+        ))?;
+    let guid: String = key
+        .get_value("MachineGuid")
+        .context(tr!("MachineGuid not found", "не найден MachineGuid"))?;
     Ok(guid.trim().to_lowercase())
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
 fn raw_machine_id() -> Result<String> {
-    bail!(tr!("hardware binding is supported only on Linux and Windows", "привязка к железу поддерживается только в Linux и Windows"))
+    bail!(tr!(
+        "hardware binding is supported only on Linux and Windows",
+        "привязка к железу поддерживается только в Linux и Windows"
+    ))
 }
 
 /// SHA-256 от сырого ID с доменной меткой: сам GUID/machine-id наружу не показывается.
