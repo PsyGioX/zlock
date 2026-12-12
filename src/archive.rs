@@ -8,6 +8,7 @@
 // размер и имя каждого файла: так аутентифицируются имена и состав архива,
 // чего сам формат ZIP AES не делает.
 
+use crate::tr;
 use anyhow::{bail, Context, Result};
 use rand::rngs::OsRng;
 use rand::RngCore;
@@ -57,27 +58,27 @@ impl Header {
         let mut parts = s.split(';');
         match parts.next() {
             Some(MAGIC) => {}
-            Some("ZLOCK1") => bail!("архив формата v1 — распакуйте его zlock 0.1"),
-            _ => bail!("это не архив zlock"),
+            Some("ZLOCK1") => bail!(tr!("this is a v1 archive; extract it with zlock 0.1", "архив формата v1 — распакуйте его zlock 0.1")),
+            _ => bail!(tr!("not a zlock archive", "это не архив zlock")),
         }
         let mut kv = HashMap::new();
         for p in parts {
-            let (k, v) = p.split_once('=').context("повреждённый заголовок")?;
+            let (k, v) = p.split_once('=').context(tr!("corrupted header", "повреждённый заголовок"))?;
             if !matches!(k, "f" | "s" | "a" | "r" | "k") || kv.insert(k, v).is_some() {
-                bail!("повреждённый заголовок (поле {k})");
+                bail!(tr!("corrupted header (field {k})", "повреждённый заголовок (поле {k})"));
             }
         }
-        let f = Factors::parse(kv.get("f").context("нет факторов")?)?;
-        let salt = hex::decode(kv.get("s").context("нет соли")?)?;
+        let f = Factors::parse(kv.get("f").context(tr!("factors are missing", "нет факторов"))?)?;
+        let salt = hex::decode(kv.get("s").context(tr!("salt is missing", "нет соли"))?)?;
         if salt.len() != 16 {
-            bail!("неверная длина соли");
+            bail!(tr!("invalid salt length", "неверная длина соли"));
         }
-        let kdf = KdfParams::parse(kv.get("a").context("нет параметров KDF")?)?;
+        let kdf = KdfParams::parse(kv.get("a").context(tr!("KDF parameters are missing", "нет параметров KDF"))?)?;
         let rid = kv.get("r").map(|s| s.to_string());
         let capsule = kv.get("k").map(hex::decode).transpose()?;
         if f.pq != (rid.is_some() && capsule.is_some()) || capsule.as_ref().is_some_and(|c| c.len() != pq::CAPSULE_LEN)
         {
-            bail!("заголовок не согласован с фактором pq");
+            bail!(tr!("header does not match the pq factor", "заголовок не согласован с фактором pq"));
         }
         Ok(Self {
             f,
@@ -123,12 +124,12 @@ fn collect(inputs: &[PathBuf], skip: &[PathBuf]) -> Result<Vec<(PathBuf, String)
     for input in inputs {
         let abs = input
             .canonicalize()
-            .with_context(|| format!("путь не найден: {}", input.display()))?;
+            .with_context(|| tr!("path not found: {}", "путь не найден: {}", input.display()))?;
         let base = abs.parent().map(Path::to_path_buf).unwrap_or_else(|| abs.clone());
         for e in WalkDir::new(&abs).follow_links(false) {
             let e = e?;
             if e.file_type().is_symlink() {
-                eprintln!("⚠ символическая ссылка пропущена: {}", e.path().display());
+                eprintln!("{}", tr!("⚠ symbolic link skipped: {}", "⚠ символическая ссылка пропущена: {}", e.path().display()));
             }
             if !e.file_type().is_file() || skip.iter().any(|s| s == e.path()) {
                 continue;
@@ -141,16 +142,16 @@ fn collect(inputs: &[PathBuf], skip: &[PathBuf]) -> Result<Vec<(PathBuf, String)
                 .collect::<Vec<_>>()
                 .join("/");
             if name.is_empty() || name.contains(['\n', '\r']) || name.starts_with(".zlock/") {
-                bail!("недопустимое имя файла: {name:?}");
+                bail!(tr!("invalid file name: {name:?}", "недопустимое имя файла: {name:?}"));
             }
             if !seen.insert(name.clone()) {
-                bail!("два входных файла дают одно имя в архиве: {name}");
+                bail!(tr!("two input files map to the same archive name: {name}", "два входных файла дают одно имя в архиве: {name}"));
             }
             out.push((e.path().to_path_buf(), name));
         }
     }
     if out.is_empty() {
-        bail!("нет файлов для упаковки");
+        bail!(tr!("there are no files to pack", "нет файлов для упаковки"));
     }
     Ok(out)
 }
@@ -158,23 +159,23 @@ fn collect(inputs: &[PathBuf], skip: &[PathBuf]) -> Result<Vec<(PathBuf, String)
 pub fn pack(o: PackOpts) -> Result<()> {
     let f = o.factors;
     if !f.any() {
-        bail!("укажите фактор: пароль, фразу, железо или ключ получателя");
+        bail!(tr!("choose a factor: password, phrase, hardware or recipient key", "укажите фактор: пароль, фразу, железо или ключ получателя"));
     }
     if f.pq != o.recipient.is_some() {
-        bail!("фактор pq и файл публичного ключа не согласованы");
+        bail!(tr!("the pq factor and the public key file do not match", "фактор pq и файл публичного ключа не согласованы"));
     }
     if f.hw && !(f.phrase || f.password || f.pq) && !o.allow_weak {
-        bail!("одиночная привязка к железу — слабая защита: HWID доступен любому локальному пользователю. Добавьте пароль, фразу или ключ получателя (либо явно разрешите слабую защиту)");
+        bail!(tr!("hardware binding alone is weak: any local user can read the HWID. Add a password, phrase or recipient key (or explicitly allow weak protection)", "одиночная привязка к железу — слабая защита: HWID доступен любому локальному пользователю. Добавьте пароль, фразу или ключ получателя (либо явно разрешите слабую защиту)"));
     }
     if o.output.exists() && !o.force {
-        bail!("{} уже существует (разрешите перезапись)", o.output.display());
+        bail!(tr!("{} already exists (allow overwriting)", "{} уже существует (разрешите перезапись)", o.output.display()));
     }
     let recipient = o
         .recipient
         .as_ref()
         .map(|p| {
             fs::read_to_string(p)
-                .with_context(|| format!("не прочитан {}", p.display()))
+                .with_context(|| tr!("could not read {}", "не прочитан {}", p.display()))
                 .and_then(|s| pq::PublicKeyBundle::decode(&s))
         })
         .transpose()?;
@@ -221,7 +222,7 @@ pub fn pack_with(
         .write(true)
         .create_new(true)
         .open(&tmp)
-        .with_context(|| format!("не удалось создать {}", tmp.display()))?;
+        .with_context(|| tr!("could not create {}", "не удалось создать {}", tmp.display()))?;
     let result = (|| -> Result<()> {
         let mut skip = vec![tmp.canonicalize()?];
         if let Ok(p) = output.canonicalize() {
@@ -246,7 +247,7 @@ pub fn pack_with(
         Ok(())
     })();
     match result {
-        Ok(()) => fs::rename(&tmp, output).context("не удалось переименовать временный архив"),
+        Ok(()) => fs::rename(&tmp, output).context(tr!("could not rename the temporary archive", "не удалось переименовать временный архив")),
         Err(e) => {
             let _ = fs::remove_file(&tmp);
             Err(e)
@@ -258,34 +259,34 @@ type Manifest = HashMap<String, (u64, String)>;
 
 fn open_entry<'a>(za: &'a mut ZipArchive<File>, i: usize, key: &str) -> Result<ZipFile<'a, File>> {
     if !za.by_index_raw(i)?.encrypted() {
-        bail!("найдена незашифрованная запись — архив изменён");
+        bail!(tr!("unencrypted entry found: the archive was modified", "найдена незашифрованная запись — архив изменён"));
     }
     match za.by_index_decrypt(i, key.as_bytes()) {
         Ok(f) => Ok(f),
-        Err(ZipError::InvalidPassword) => bail!("доступ запрещён: неверный пароль/фраза/ключ или другое железо"),
+        Err(ZipError::InvalidPassword) => bail!(tr!("access denied: wrong password, phrase or key, or different hardware", "доступ запрещён: неверный пароль/фраза/ключ или другое железо")),
         Err(e) => Err(e.into()),
     }
 }
 
 fn read_manifest(za: &mut ZipArchive<File>, key: &str) -> Result<Manifest> {
-    let idx = za.index_for_name(MANIFEST).context("нет манифеста — архив повреждён")?;
+    let idx = za.index_for_name(MANIFEST).context(tr!("manifest is missing: the archive is corrupted", "нет манифеста — архив повреждён"))?;
     let mut s = String::new();
     open_entry(za, idx, key)?
         .take(64 << 20)
         .read_to_string(&mut s)
-        .context("манифест повреждён или подменён")?;
+        .context(tr!("the manifest is corrupted or was replaced", "манифест повреждён или подменён"))?;
     let mut lines = s.lines();
     if lines.next() != Some(MANIFEST_V) {
-        bail!("неизвестная версия манифеста");
+        bail!(tr!("unknown manifest version", "неизвестная версия манифеста"));
     }
     let mut m = Manifest::new();
     for l in lines {
         let mut it = l.splitn(3, ' ');
         let (Some(h), Some(sz), Some(name)) = (it.next(), it.next(), it.next()) else {
-            bail!("манифест повреждён")
+            bail!(tr!("the manifest is corrupted", "манифест повреждён"))
         };
         if h.len() != 64 || m.insert(name.to_string(), (sz.parse()?, h.to_string())).is_some() {
-            bail!("манифест повреждён");
+            bail!(tr!("the manifest is corrupted", "манифест повреждён"));
         }
     }
     Ok(m)
@@ -296,12 +297,12 @@ fn safe_rel(name: &str) -> Result<PathBuf> {
     let mut p = PathBuf::new();
     for part in name.split('/') {
         if part.is_empty() || part == "." || part == ".." || part.contains(['\\', ':', '\0']) {
-            bail!("небезопасное имя в архиве: {name:?}");
+            bail!(tr!("unsafe name in archive: {name:?}", "небезопасное имя в архиве: {name:?}"));
         }
         p.push(part);
     }
     if p.components().any(|c| !matches!(c, Component::Normal(_))) {
-        bail!("небезопасное имя в архиве: {name:?}");
+        bail!(tr!("unsafe name in archive: {name:?}", "небезопасное имя в архиве: {name:?}"));
     }
     Ok(p)
 }
@@ -316,21 +317,21 @@ fn ensure_no_symlinks(root: &Path, target: &Path) -> Result<()> {
             .map(|m| m.file_type().is_symlink())
             .unwrap_or(false)
         {
-            bail!("в пути назначения есть символическая ссылка: {}", p.display());
+            bail!(tr!("the destination path contains a symbolic link: {}", "в пути назначения есть символическая ссылка: {}", p.display()));
         }
         cur = p.parent();
     }
-    bail!("путь вне папки назначения: {}", target.display())
+    bail!(tr!("path is outside the destination folder: {}", "путь вне папки назначения: {}", target.display()))
 }
 
 fn verify_entry<W: Write>(za: &mut ZipArchive<File>, i: usize, key: &str, m: &Manifest, w: &mut W) -> Result<()> {
     let mut f = open_entry(za, i, key)?;
     let name = f.name()?.to_string();
-    let (size, hash) = m.get(&name).context("запись вне манифеста")?;
+    let (size, hash) = m.get(&name).context(tr!("entry is not listed in the manifest", "запись вне манифеста"))?;
     let (n, h) = copy_hash(&mut (&mut f).take(size + 1), w)
-        .with_context(|| format!("{name}: ошибка расшифровки или аутентификации"))?;
+        .with_context(|| tr!("{name}: decryption or authentication failed", "{name}: ошибка расшифровки или аутентификации"))?;
     if n != *size || h != *hash {
-        bail!("{name}: содержимое не совпадает с манифестом — архив изменён");
+        bail!(tr!("{name}: content does not match the manifest: the archive was modified", "{name}: содержимое не совпадает с манифестом — архив изменён"));
     }
     Ok(())
 }
@@ -357,14 +358,12 @@ pub fn unpack_with_credentials(archive: &Path, dest: &Path, c: Credentials) -> R
             let kp = c
                 .key_path
                 .as_ref()
-                .context("архив зашифрован на ключ — укажите файл секретного ключа")?;
-            let pw = c.key_password.as_ref().context("не задан пароль секретного ключа")?;
+                .context(tr!("the archive is encrypted to a key: provide the secret key file", "архив зашифрован на ключ — укажите файл секретного ключа"))?;
+            let pw = c.key_password.as_ref().context(tr!("secret key password is missing", "не задан пароль секретного ключа"))?;
             let sk = pq::load_secret(&fs::read(kp)?, pw)?;
             if Some(sk.public.id()) != h.rid {
                 bail!(
-                    "архив зашифрован на другой ключ (ID {})",
-                    h.rid.as_deref().unwrap_or("?")
-                );
+                    tr!("the archive is encrypted to a different key (ID {})", "архив зашифрован на другой ключ (ID {})", h.rid.as_deref().unwrap_or("?")));
             }
             s.pq = Some(pq::decapsulate(&sk, h.capsule.as_deref().unwrap_or_default())?);
         }
@@ -374,13 +373,13 @@ pub fn unpack_with_credentials(archive: &Path, dest: &Path, c: Credentials) -> R
 
 pub fn read_header(archive: &Path) -> Result<Header> {
     let za = ZipArchive::new(File::open(archive)?)?;
-    Header::parse(std::str::from_utf8(za.comment()).context("это не архив zlock")?)
+    Header::parse(std::str::from_utf8(za.comment()).context(tr!("not a zlock archive", "это не архив zlock"))?)
 }
 
 pub fn unpack_with(archive: &Path, dest: &Path, secrets: impl FnOnce(&Header) -> Result<Secrets>) -> Result<()> {
     let mut za = ZipArchive::new(File::open(archive)?)?;
     let comment = std::str::from_utf8(za.comment())
-        .context("это не архив zlock")?
+        .context(tr!("not a zlock archive", "это не архив zlock"))?
         .to_owned();
     let h = Header::parse(&comment)?;
     let key = kdf::derive_key(&comment, &secrets(&h)?, &h.salt, h.kdf)?;
@@ -395,12 +394,12 @@ pub fn unpack_with(archive: &Path, dest: &Path, secrets: impl FnOnce(&Header) ->
             continue;
         }
         if !manifest.contains_key(&name) || !names.insert(name.clone()) {
-            bail!("запись {name:?} не из манифеста или повторяется — архив изменён");
+            bail!(tr!("entry {name:?} is unlisted or duplicated: the archive was modified", "запись {name:?} не из манифеста или повторяется — архив изменён"));
         }
         entries.push((i, safe_rel(&name)?));
     }
     if names.len() != manifest.len() {
-        bail!("в архиве не хватает файлов из манифеста — архив изменён");
+        bail!(tr!("files listed in the manifest are missing: the archive was modified", "в архиве не хватает файлов из манифеста — архив изменён"));
     }
 
     // 2. Полная проверка до записи на диск: всё или ничего.
@@ -414,7 +413,7 @@ pub fn unpack_with(archive: &Path, dest: &Path, secrets: impl FnOnce(&Header) ->
     for (_, rel) in &entries {
         let out = root.join(rel);
         if fs::symlink_metadata(&out).is_ok() {
-            bail!("{} уже существует — распаковка отменена", out.display());
+            bail!(tr!("{} already exists: extraction cancelled", "{} уже существует — распаковка отменена", out.display()));
         }
     }
     for (i, rel) in &entries {
@@ -427,7 +426,7 @@ pub fn unpack_with(archive: &Path, dest: &Path, secrets: impl FnOnce(&Header) ->
             .write(true)
             .create_new(true)
             .open(&out)
-            .with_context(|| format!("не удалось создать {}", out.display()))?;
+            .with_context(|| tr!("could not create {}", "не удалось создать {}", out.display()))?;
         if let Err(e) = verify_entry(&mut za, *i, &key, &manifest, &mut w) {
             drop(w);
             let _ = fs::remove_file(&out);
@@ -447,7 +446,7 @@ pub struct Info {
 
 pub fn describe(archive: &Path) -> Result<Info> {
     let mut za = ZipArchive::new(File::open(archive)?)?;
-    let h = Header::parse(std::str::from_utf8(za.comment()).context("это не архив zlock")?)?;
+    let h = Header::parse(std::str::from_utf8(za.comment()).context(tr!("not a zlock archive", "это не архив zlock"))?)?;
     let mut entries = Vec::new();
     for i in 0..za.len() {
         let n = za.by_index_raw(i)?.name()?.to_string();
@@ -456,9 +455,9 @@ pub fn describe(archive: &Path) -> Result<Info> {
         }
     }
     Ok(Info {
-        format: format!("{MAGIC} (ZIP + AES-256, манифест SHA-256)"),
+        format: tr!("{MAGIC} (ZIP + AES-256, SHA-256 manifest)", "{MAGIC} (ZIP + AES-256, манифест SHA-256)"),
         factors: h.f.to_tag(),
-        kdf: format!("Argon2id: m={} КиБ, t={}, p={}", h.kdf.m_kib, h.kdf.t, h.kdf.p),
+        kdf: tr!("Argon2id: m={} KiB, t={}, p={}", "Argon2id: m={} КиБ, t={}, p={}", h.kdf.m_kib, h.kdf.t, h.kdf.p),
         pq_id: h.rid,
         entries,
     })

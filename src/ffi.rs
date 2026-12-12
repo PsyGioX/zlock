@@ -11,6 +11,7 @@
 //  * panic перехватывается и превращается в ошибку (в профиле НЕ должно быть panic=abort).
 #![allow(unsafe_code)]
 
+use crate::tr;
 use crate::archive::{self, Credentials, PackOpts};
 use crate::kdf::Factors;
 use crate::{hwid, pq};
@@ -32,7 +33,7 @@ unsafe fn text(p: *const c_char) -> Result<Option<String>> {
     }
     let s = unsafe { CStr::from_ptr(p) }
         .to_str()
-        .map_err(|_| anyhow!("строка не в UTF-8"))?;
+        .map_err(|_| anyhow!(tr!("string is not valid UTF-8", "строка не в UTF-8")))?;
     Ok((!s.is_empty()).then(|| s.to_owned()))
 }
 
@@ -41,7 +42,7 @@ unsafe fn secret(p: *const c_char) -> Result<Option<Zeroizing<String>>> {
 }
 
 unsafe fn required(p: *const c_char, name: &str) -> Result<String> {
-    unsafe { text(p) }?.ok_or_else(|| anyhow!("не задан параметр: {name}"))
+    unsafe { text(p) }?.ok_or_else(|| anyhow!(tr!("missing parameter: {name}", "не задан параметр: {name}")))
 }
 
 fn finish(r: Result<String>, out: *mut *mut c_char) -> i32 {
@@ -59,7 +60,7 @@ fn finish(r: Result<String>, out: *mut *mut c_char) -> i32 {
 fn guard(out: *mut *mut c_char, f: impl FnOnce() -> Result<String>) -> i32 {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(r) => finish(r, out),
-        Err(_) => finish(Err(anyhow!("внутренняя ошибка zlock (panic)")), out),
+        Err(_) => finish(Err(anyhow!(tr!("internal zlock error (panic)", "внутренняя ошибка zlock (panic)"))), out),
     }
 }
 
@@ -67,6 +68,17 @@ fn guard(out: *mut *mut c_char, f: impl FnOnce() -> Result<String>) -> i32 {
 #[no_mangle]
 pub extern "C" fn zlock_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+
+/// Sets the language of core messages: "en" (default) or "ru".
+///
+/// # Safety
+/// `lang` is NULL or a valid C string.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_set_language(lang: *const c_char) {
+    if let Ok(Some(l)) = unsafe { text(lang) } {
+        crate::i18n::set_language(&l);
+    }
 }
 
 /// Освобождает строку, полученную через `out`.
@@ -102,7 +114,7 @@ pub unsafe extern "C" fn zlock_keygen(
 ) -> i32 {
     guard(out, || unsafe {
         let prefix = required(prefix, "prefix")?;
-        let pw = secret(key_password)?.ok_or_else(|| anyhow!("не задан пароль ключа"))?;
+        let pw = secret(key_password)?.ok_or_else(|| anyhow!(tr!("key password is missing", "не задан пароль ключа")))?;
         let (p, k, id) = pq::keygen_files(Path::new(&prefix), &pw, force != 0)?;
         Ok(serde_json::json!({ "pub": p, "key": k, "id": id }).to_string())
     })

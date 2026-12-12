@@ -23,11 +23,71 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Title = "zlock — GitHub.com/PsyGioX";
+        Title = "ZLock Vault";
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico"));
+        Loc.Capture(Root, _texts);
+        LangBox.SelectedIndex = L.Settings.Language == "ru" ? 1 : 0;
+        ThemeBox.SelectedIndex = Math.Clamp(L.Settings.Theme, 0, 2);
+        ApplyLanguage();
+        ApplyTheme();
         SystemBackdrop = new MicaBackdrop();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1040, 820));
-        try { VersionText.Text = $"Версия {Core.Version} · GitHub.com/PsyGioX"; }
-        catch (DllNotFoundException) { Show(InfoBarSeverity.Error, "Ошибка", "Не найден zlock_core.dll рядом с программой."); }
+            }
+
+    // ---------- language and theme ----------
+
+    private readonly List<Action> _texts = new();
+
+    private void ApplyLanguage()
+    {
+        foreach (var apply in _texts) apply();
+        Status.IsOpen = false;
+        try
+        {
+            Core.SetLanguage(L.Settings.Language);
+            if (_info is not null) _info = Core.Info(ArcPath.Text.Trim()); // re-read localized descriptions
+        }
+        catch (Exception ex) when (ex is ZLockException or DllNotFoundException) { _info = null; InfoText.Text = ""; }
+        ShowInfo();
+        try { VersionText.Text = L.T("Version {0}", Core.Version) + " · GitHub.com/PsyGioX"; }
+        catch (DllNotFoundException) { Show(InfoBarSeverity.Error, L.T("Error"), L.T("zlock_core.dll was not found next to the program.")); }
+    }
+
+    private void ApplyTheme()
+    {
+        var t = Math.Clamp(L.Settings.Theme, 0, 2);
+        Root.RequestedTheme = (ElementTheme)t; // Default, Light, Dark
+        AppWindow.TitleBar.PreferredTheme = t switch
+        {
+            1 => Microsoft.UI.Windowing.TitleBarTheme.Light,
+            2 => Microsoft.UI.Windowing.TitleBarTheme.Dark,
+            _ => Microsoft.UI.Windowing.TitleBarTheme.UseDefaultAppMode,
+        };
+    }
+
+    private void Lang_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        var lang = LangBox.SelectedIndex == 1 ? "ru" : "en";
+        if (lang == L.Settings.Language) return;
+        L.Settings.Language = lang;
+        L.Save();
+        ApplyLanguage();
+    }
+
+    private void Theme_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (ThemeBox.SelectedIndex < 0 || ThemeBox.SelectedIndex == L.Settings.Theme) return;
+        L.Settings.Theme = ThemeBox.SelectedIndex;
+        L.Save();
+        ApplyTheme();
+    }
+
+    private void ShowInfo()
+    {
+        if (_info is null) return;
+        InfoText.Text = $"{_info.Format}\n{L.T("Protection")}: {Human(_info.Factors)}\n{_info.Kdf}" +
+                        (_info.PqId is null ? "" : $"\n{L.T("Recipient key ID")}: {_info.PqId}") +
+                        "\n" + L.T("File names inside the ZIP are not encrypted.");
     }
 
     // ---------- навигация / состояние ----------
@@ -38,6 +98,7 @@ public sealed partial class MainWindow : Window
         PackPage.Visibility = _page == "pack" ? Visibility.Visible : Visibility.Collapsed;
         OpenPage.Visibility = _page == "open" ? Visibility.Visible : Visibility.Collapsed;
         KeysPage.Visibility = _page == "keys" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPage.Visibility = _page == "settings" ? Visibility.Visible : Visibility.Collapsed;
         AboutPage.Visibility = _page == "about" ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -66,9 +127,9 @@ public sealed partial class MainWindow : Window
             Show(InfoBarSeverity.Success, okTitle, result);
             onSuccess?.Invoke(result);
         }
-        catch (ZLockException ex) { Show(InfoBarSeverity.Error, "Ошибка", ex.Message); }
-        catch (DllNotFoundException) { Show(InfoBarSeverity.Error, "Ошибка", "Не найден zlock_core.dll рядом с программой."); }
-        catch (Exception ex) { Show(InfoBarSeverity.Error, "Непредвиденная ошибка", ex.Message); }
+        catch (ZLockException ex) { Show(InfoBarSeverity.Error, L.T("Error"), ex.Message); }
+        catch (DllNotFoundException) { Show(InfoBarSeverity.Error, L.T("Error"), L.T("zlock_core.dll was not found next to the program.")); }
+        catch (Exception ex) { Show(InfoBarSeverity.Error, L.T("Unexpected error"), ex.Message); }
         finally { SetBusy(false); }
     }
 
@@ -173,7 +234,7 @@ public sealed partial class MainWindow : Window
 
     private async void BrowseOut_Click(object sender, RoutedEventArgs e)
     {
-        var (path, existed) = await PickSavePathAsync("Архив zlock", ".zip", "archive");
+        var (path, existed) = await PickSavePathAsync(L.T("zlock archive"), ".zip", "archive");
         if (path is null) return;
         OutPath.Text = path;
         if (existed) Overwrite.IsChecked = true;
@@ -181,12 +242,12 @@ public sealed partial class MainWindow : Window
 
     private async void CreateArchive_Click(object sender, RoutedEventArgs e)
     {
-        if (PackItems.Count == 0) { Show(InfoBarSeverity.Warning, "Нет файлов", "Добавьте файлы или папки."); return; }
-        if (string.IsNullOrWhiteSpace(OutPath.Text)) { Show(InfoBarSeverity.Warning, "Не выбран путь", "Укажите, куда сохранить архив."); return; }
+        if (PackItems.Count == 0) { Show(InfoBarSeverity.Warning, L.T("No files"), L.T("Add files or folders.")); return; }
+        if (string.IsNullOrWhiteSpace(OutPath.Text)) { Show(InfoBarSeverity.Warning, L.T("No path selected"), L.T("Choose where to save the archive.")); return; }
         if (!(PwSwitch.IsOn || PhSwitch.IsOn || HwSwitch.IsOn || PqSwitch.IsOn))
-        { Show(InfoBarSeverity.Warning, "Нет защиты", "Включите хотя бы один фактор."); return; }
-        if (PwSwitch.IsOn && Pw.Password != Pw2.Password) { Show(InfoBarSeverity.Warning, "Пароли не совпадают", "Повторите пароль точно."); return; }
-        if (PqSwitch.IsOn && string.IsNullOrWhiteSpace(PubPath.Text)) { Show(InfoBarSeverity.Warning, "Нет ключа", "Выберите публичный ключ получателя (.pub)."); return; }
+        { Show(InfoBarSeverity.Warning, L.T("No protection"), L.T("Turn on at least one factor.")); return; }
+        if (PwSwitch.IsOn && Pw.Password != Pw2.Password) { Show(InfoBarSeverity.Warning, L.T("Passwords do not match"), L.T("Type the same password again.")); return; }
+        if (PqSwitch.IsOn && string.IsNullOrWhiteSpace(PubPath.Text)) { Show(InfoBarSeverity.Warning, L.T("No key"), L.T("Choose the recipient's public key (.pub).")); return; }
 
         uint flags = 0;
         if (HwSwitch.IsOn) flags |= Core.FlagHw;
@@ -203,8 +264,8 @@ public sealed partial class MainWindow : Window
         var pub = PqSwitch.IsOn ? PubPath.Text : null;
 
         await RunAsync(
-            () => { Core.Pack(inputs, output, flags, forHwid, phrase, password, pub); return $"Архив создан: {output}"; },
-            "Готово",
+            () => { Core.Pack(inputs, output, flags, forHwid, phrase, password, pub); return L.T("Archive created: {0}", output); },
+            L.T("Done"),
             _ => { Pw.Password = Pw2.Password = Phrase.Password = ""; });
     }
 
@@ -212,10 +273,10 @@ public sealed partial class MainWindow : Window
 
     private static string Human(string factors) => string.Join(", ", factors.Split(',').Select(f => f switch
     {
-        "hw" => "железо",
-        "phrase" => "секретная фраза",
-        "password" => "пароль",
-        "pq" => "постквантовый ключ",
+        "hw" => L.T("hardware"),
+        "phrase" => L.T("secret phrase"),
+        "password" => L.T("password"),
+        "pq" => L.T("post-quantum key"),
         _ => f,
     }));
 
@@ -242,17 +303,15 @@ public sealed partial class MainWindow : Window
         try
         {
             _info = await Task.Run(() => Core.Info(path));
-            InfoText.Text = $"{_info.Format}\nЗащита: {Human(_info.Factors)}\n{_info.Kdf}" +
-                            (_info.PqId is null ? "" : $"\nID ключа получателя: {_info.PqId}") +
-                            "\nИмена файлов в ZIP не шифруются.";
+            ShowInfo();
             foreach (var n in _info.Entries) ArchiveEntries.Add(n);
             ApplyRequirements(_info);
             if (string.IsNullOrWhiteSpace(DestPath.Text))
                 DestPath.Text = Path.Combine(Path.GetDirectoryName(path) ?? "", Path.GetFileNameWithoutExtension(path));
         }
-        catch (ZLockException ex) { Show(InfoBarSeverity.Error, "Не удалось прочитать архив", ex.Message); }
-        catch (DllNotFoundException) { Show(InfoBarSeverity.Error, "Ошибка", "Не найден zlock_core.dll рядом с программой."); }
-        catch (Exception ex) { Show(InfoBarSeverity.Error, "Непредвиденная ошибка", ex.Message); }
+        catch (ZLockException ex) { Show(InfoBarSeverity.Error, L.T("Could not read the archive"), ex.Message); }
+        catch (DllNotFoundException) { Show(InfoBarSeverity.Error, L.T("Error"), L.T("zlock_core.dll was not found next to the program.")); }
+        catch (Exception ex) { Show(InfoBarSeverity.Error, L.T("Unexpected error"), ex.Message); }
         finally { SetBusy(false); }
     }
 
@@ -280,11 +339,11 @@ public sealed partial class MainWindow : Window
     {
         if (_info is null) { await LoadInfoAsync(); if (_info is null) return; }
         var info = _info;
-        if (string.IsNullOrWhiteSpace(DestPath.Text)) { Show(InfoBarSeverity.Warning, "Не выбрана папка", "Укажите папку назначения."); return; }
-        if (info.NeedsPassword && OpPw.Password.Length == 0) { Show(InfoBarSeverity.Warning, "Нужен пароль", "Введите пароль."); return; }
-        if (info.NeedsPhrase && OpPhrase.Password.Length == 0) { Show(InfoBarSeverity.Warning, "Нужна фраза", "Введите секретную фразу."); return; }
+        if (string.IsNullOrWhiteSpace(DestPath.Text)) { Show(InfoBarSeverity.Warning, L.T("No folder selected"), L.T("Choose a destination folder.")); return; }
+        if (info.NeedsPassword && OpPw.Password.Length == 0) { Show(InfoBarSeverity.Warning, L.T("Password required"), L.T("Enter the password.")); return; }
+        if (info.NeedsPhrase && OpPhrase.Password.Length == 0) { Show(InfoBarSeverity.Warning, L.T("Phrase required"), L.T("Enter the secret phrase.")); return; }
         if (info.NeedsKey && (string.IsNullOrWhiteSpace(KeyPath.Text) || OpKeyPw.Password.Length == 0))
-        { Show(InfoBarSeverity.Warning, "Нужен ключ", "Выберите секретный ключ (.key) и введите его пароль."); return; }
+        { Show(InfoBarSeverity.Warning, L.T("Key required"), L.T("Choose the secret key (.key) and enter its password.")); return; }
 
         var archive = ArcPath.Text.Trim();
         var dest = DestPath.Text.Trim();
@@ -294,8 +353,8 @@ public sealed partial class MainWindow : Window
         var keyPw = info.NeedsKey ? OpKeyPw.Password : null;
 
         await RunAsync(
-            () => { Core.Unpack(archive, dest, phrase, password, key, keyPw); return $"Архив проверен и распакован в {dest}"; },
-            "Готово",
+            () => { Core.Unpack(archive, dest, phrase, password, key, keyPw); return L.T("Archive verified and extracted to {0}", dest); },
+            L.T("Done"),
             _ => { OpPw.Password = OpPhrase.Password = OpKeyPw.Password = ""; });
     }
 
@@ -303,7 +362,7 @@ public sealed partial class MainWindow : Window
 
     private async void BrowseKeyPrefix_Click(object sender, RoutedEventArgs e)
     {
-        var (path, existed) = await PickSavePathAsync("Секретный ключ zlock", ".key", "mykey");
+        var (path, existed) = await PickSavePathAsync(L.T("zlock secret key"), ".key", "mykey");
         if (path is null) return;
         KeyPrefix.Text = Path.ChangeExtension(path, null);
         if (existed) KeyOverwrite.IsChecked = true;
@@ -311,8 +370,8 @@ public sealed partial class MainWindow : Window
 
     private async void Keygen_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(KeyPrefix.Text)) { Show(InfoBarSeverity.Warning, "Не выбрано имя", "Укажите, где сохранить ключи."); return; }
-        if (KeyPw1.Password != KeyPw2.Password) { Show(InfoBarSeverity.Warning, "Пароли не совпадают", "Повторите пароль точно."); return; }
+        if (string.IsNullOrWhiteSpace(KeyPrefix.Text)) { Show(InfoBarSeverity.Warning, L.T("No name selected"), L.T("Choose where to save the keys.")); return; }
+        if (KeyPw1.Password != KeyPw2.Password) { Show(InfoBarSeverity.Warning, L.T("Passwords do not match"), L.T("Type the same password again.")); return; }
         var prefix = Path.ChangeExtension(KeyPrefix.Text.Trim(), null);
         var pw = KeyPw1.Password;
         var force = KeyOverwrite.IsChecked == true;
@@ -321,9 +380,9 @@ public sealed partial class MainWindow : Window
             () =>
             {
                 var k = Core.Keygen(prefix, pw, force);
-                return $"ID ключа: {k.Id}\nПубличный (передавать): {k.Pub}\nСекретный (хранить в тайне): {k.Key}";
+                return L.T("Key ID: {0}\nPublic (share): {1}\nSecret (keep private): {2}", k.Id, k.Pub, k.Key);
             },
-            "Ключи созданы",
+            L.T("Keys created"),
             _ => { KeyPw1.Password = KeyPw2.Password = ""; });
     }
 
@@ -332,7 +391,7 @@ public sealed partial class MainWindow : Window
     private async void ShowHwid_Click(object sender, RoutedEventArgs e)
     {
         try { HwidBox.Text = await Task.Run(Core.Hwid); }
-        catch (Exception ex) { Show(InfoBarSeverity.Error, "Не удалось получить HWID", ex.Message); }
+        catch (Exception ex) { Show(InfoBarSeverity.Error, L.T("Could not get the HWID"), ex.Message); }
     }
 
     private void CopyHwid_Click(object sender, RoutedEventArgs e)

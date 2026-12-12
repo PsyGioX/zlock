@@ -43,6 +43,9 @@ internal static class Native
     internal static extern void zlock_free(IntPtr p);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern void zlock_set_language([MarshalAs(UnmanagedType.LPUTF8Str)] string lang);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int zlock_hwid(out IntPtr result);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -80,6 +83,8 @@ public static class Core
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
     public static string Version => Marshal.PtrToStringUTF8(Native.zlock_version()) ?? "?";
+
+    public static void SetLanguage(string lang) => Native.zlock_set_language(lang);
 
     /// Секрет → UTF-8 с завершающим нулём. После вызова обязательно Wipe().
     public static byte[]? Secret(string? s)

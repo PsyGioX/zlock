@@ -6,6 +6,7 @@
 // ML-KEM-768 — от квантового компьютера, X25519 — на случай слабости
 // молодого ML-KEM или его реализации. Комбайнер в духе X-Wing.
 
+use crate::tr;
 use anyhow::{anyhow, bail, Context, Result};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
@@ -54,17 +55,17 @@ impl PublicKeyBundle {
 
     pub fn decode(s: &str) -> Result<Self> {
         let line = s.lines().next().unwrap_or_default().trim();
-        let h = line.strip_prefix(PUB_PREFIX).context("это не публичный ключ zlock")?;
-        let raw = hex::decode(h).context("ключ повреждён")?;
+        let h = line.strip_prefix(PUB_PREFIX).context(tr!("not a zlock public key", "это не публичный ключ zlock"))?;
+        let raw = hex::decode(h).context(tr!("the key is corrupted", "ключ повреждён"))?;
         if raw.len() != 32 + MLKEM_EK_LEN {
-            bail!("неверная длина публичного ключа");
+            bail!(tr!("invalid public key length", "неверная длина публичного ключа"));
         }
         let x: [u8; 32] = raw[..32].try_into()?;
-        let enc = Encoded::<Ek>::try_from(&raw[32..]).map_err(|_| anyhow!("ML-KEM ключ повреждён"))?;
+        let enc = Encoded::<Ek>::try_from(&raw[32..]).map_err(|_| anyhow!(tr!("the ML-KEM key is corrupted", "ML-KEM ключ повреждён")))?;
         let ek = Ek::from_bytes(&enc);
         // FIPS 203, 7.2: проверка модуля — повторное кодирование должно дать те же байты.
         if ek.as_bytes().as_slice() != &raw[32..] {
-            bail!("ML-KEM ключ не прошёл проверку модуля (FIPS 203)");
+            bail!(tr!("the ML-KEM key failed the modulus check (FIPS 203)", "ML-KEM ключ не прошёл проверку модуля (FIPS 203)"));
         }
         Ok(Self {
             x: PublicKey::from(x),
@@ -116,8 +117,8 @@ pub fn keygen(password: &str) -> Result<(Vec<u8>, SecretKeyBundle)> {
     OsRng.fill_bytes(&mut rnd);
     hdr.extend_from_slice(&rnd);
     let k = wrap_key(password, &hdr[8..24])?;
-    let key = Key::try_from(k.as_slice()).map_err(|_| anyhow!("неверная длина ключа шифрования"))?;
-    let nonce = Nonce::try_from(&hdr[24..36]).map_err(|_| anyhow!("неверная длина nonce"))?;
+    let key = Key::try_from(k.as_slice()).map_err(|_| anyhow!(tr!("invalid encryption key length", "неверная длина ключа шифрования")))?;
+    let nonce = Nonce::try_from(&hdr[24..36]).map_err(|_| anyhow!(tr!("invalid nonce length", "неверная длина nonce")))?;
     let ct = ChaCha20Poly1305::new(&key)
         .encrypt(
             &nonce,
@@ -126,23 +127,23 @@ pub fn keygen(password: &str) -> Result<(Vec<u8>, SecretKeyBundle)> {
                 aad: &hdr,
             },
         )
-        .map_err(|_| anyhow!("не удалось зашифровать ключ"))?;
+        .map_err(|_| anyhow!(tr!("could not encrypt the key", "не удалось зашифровать ключ")))?;
     hdr.extend_from_slice(&ct);
     Ok((hdr, kb))
 }
 
 pub fn load_secret(file: &[u8], password: &str) -> Result<SecretKeyBundle> {
     if file.len() != SEC_HDR_LEN + SEED_LEN + 16 || !file.starts_with(SEC_MAGIC) {
-        bail!("это не секретный ключ zlock");
+        bail!(tr!("not a zlock secret key", "это не секретный ключ zlock"));
     }
     let (hdr, ct) = file.split_at(SEC_HDR_LEN);
     let k = wrap_key(password, &hdr[8..24])?;
-    let key = Key::try_from(k.as_slice()).map_err(|_| anyhow!("неверная длина ключа шифрования"))?;
-    let nonce = Nonce::try_from(&hdr[24..36]).map_err(|_| anyhow!("неверная длина nonce"))?;
+    let key = Key::try_from(k.as_slice()).map_err(|_| anyhow!(tr!("invalid encryption key length", "неверная длина ключа шифрования")))?;
+    let nonce = Nonce::try_from(&hdr[24..36]).map_err(|_| anyhow!(tr!("invalid nonce length", "неверная длина nonce")))?;
     let seed = Zeroizing::new(
         ChaCha20Poly1305::new(&key)
             .decrypt(&nonce, Payload { msg: ct, aad: hdr })
-            .map_err(|_| anyhow!("неверный пароль ключа или файл ключа повреждён"))?,
+            .map_err(|_| anyhow!(tr!("wrong key password or corrupted key file", "неверный пароль ключа или файл ключа повреждён")))?,
     );
     let arr: Zeroizing<[u8; SEED_LEN]> = Zeroizing::new(seed[..].try_into()?);
     from_seed(&arr)
@@ -165,7 +166,7 @@ fn write_file(path: &Path, data: &[u8], private: bool, force: bool) -> Result<()
     let _ = private; // в Windows права наследуются от папки (см. docs/SECURITY_AUDIT.md)
     let mut f = o
         .open(path)
-        .with_context(|| format!("не удалось создать {} (уже существует?)", path.display()))?;
+        .with_context(|| tr!("could not create {} (does it already exist?)", "не удалось создать {} (уже существует?)", path.display()))?;
     f.write_all(data)?;
     f.sync_all()?;
     Ok(())
@@ -174,7 +175,7 @@ fn write_file(path: &Path, data: &[u8], private: bool, force: bool) -> Result<()
 /// Создаёт `PREFIX.pub` и `PREFIX.key`; возвращает пути и ID ключа.
 pub fn keygen_files(prefix: &Path, password: &str, force: bool) -> Result<(PathBuf, PathBuf, String)> {
     if password.chars().count() < 8 {
-        bail!("пароль ключа должен быть не короче 8 символов");
+        bail!(tr!("the key password must be at least 8 characters", "пароль ключа должен быть не короче 8 символов"));
     }
     let (sec, kb) = keygen(password)?;
     let pub_path = prefix.with_extension("pub");
@@ -202,12 +203,12 @@ pub fn encapsulate(pk: &PublicKeyBundle) -> Result<(Vec<u8>, Zeroizing<[u8; 32]>
     let eph_pub = PublicKey::from(&eph);
     let x_ss = eph.diffie_hellman(&pk.x);
     if !x_ss.was_contributory() {
-        bail!("X25519: ключ получателя имеет малый порядок");
+        bail!(tr!("X25519: the recipient key has a small order", "X25519: ключ получателя имеет малый порядок"));
     }
     let (ct, m_ss) = pk
         .ek
         .encapsulate(&mut OsRng)
-        .map_err(|_| anyhow!("ML-KEM: ошибка инкапсуляции"))?;
+        .map_err(|_| anyhow!(tr!("ML-KEM: encapsulation failed", "ML-KEM: ошибка инкапсуляции")))?;
     let mut capsule = eph_pub.as_bytes().to_vec();
     capsule.extend_from_slice(ct.as_slice());
     let ss = combine(m_ss.as_slice(), x_ss.as_bytes(), &capsule, pk.x.as_bytes());
@@ -216,20 +217,20 @@ pub fn encapsulate(pk: &PublicKeyBundle) -> Result<(Vec<u8>, Zeroizing<[u8; 32]>
 
 pub fn decapsulate(sk: &SecretKeyBundle, capsule: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
     if capsule.len() != CAPSULE_LEN {
-        bail!("капсула ключа повреждена");
+        bail!(tr!("the key capsule is corrupted", "капсула ключа повреждена"));
     }
     let eph: [u8; 32] = capsule[..32].try_into()?;
     let x_ss = sk.x.diffie_hellman(&PublicKey::from(eph));
     if !x_ss.was_contributory() {
-        bail!("X25519: капсула содержит точку малого порядка");
+        bail!(tr!("X25519: the capsule contains a small-order point", "X25519: капсула содержит точку малого порядка"));
     }
-    let ct = Ciphertext::<MlKem768>::try_from(&capsule[32..]).map_err(|_| anyhow!("капсула повреждена"))?;
+    let ct = Ciphertext::<MlKem768>::try_from(&capsule[32..]).map_err(|_| anyhow!(tr!("the capsule is corrupted", "капсула повреждена")))?;
     // ML-KEM использует неявный отказ: при подмене вернётся псевдослучайный секрет,
     // и расшифровка архива просто не пройдёт.
     let m_ss = sk
         .dk
         .decapsulate(&ct)
-        .map_err(|_| anyhow!("ML-KEM: ошибка декапсуляции"))?;
+        .map_err(|_| anyhow!(tr!("ML-KEM: decapsulation failed", "ML-KEM: ошибка декапсуляции")))?;
     Ok(combine(
         m_ss.as_slice(),
         x_ss.as_bytes(),

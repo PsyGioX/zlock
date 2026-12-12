@@ -10,6 +10,7 @@
 pub mod archive;
 pub mod ffi;
 pub mod hwid;
+pub mod i18n;
 pub mod kdf;
 pub mod pq;
 

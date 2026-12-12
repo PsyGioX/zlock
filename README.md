@@ -50,8 +50,8 @@ cargo build --release          # нужен Rust 1.89+
 
 ```bash
 sha256sum -c SHA256SUMS                                  # Linux
-Get-FileHash .\zlock-gui-v0.3.0-win-x64.zip -Algorithm SHA256   # PowerShell
-gh attestation verify zlock-gui-v0.3.0-win-x64.zip --repo PsyGioX/zlock
+Get-FileHash .\zlock-gui-v0.3.1-win-x64.zip -Algorithm SHA256   # PowerShell
+gh attestation verify zlock-gui-v0.3.1-win-x64.zip --repo PsyGioX/zlock
 ```
 
 Сборка GUI из исходников (Windows, .NET 8 SDK + Rust):

@@ -2,6 +2,11 @@
 
 Автор: [PsyGioX](https://github.com/PsyGioX)
 
+## 0.3.1
+
+- Core and CLI messages in English by default; Russian via the GUI setting or `ZLOCK_LANG=ru`.
+- ZLock Vault name, app icon, English (default) and Russian UI, theme selection, author info.
+
 ## 0.3.0
 - **Графический интерфейс WinUI 3** (Windows): создание, проверка и распаковка архивов, генерация ключей, HWID, drag-and-drop.
 - Ядро разделено на библиотеку `zlock_core` (rlib + cdylib) и CLI; добавлен C-интерфейс `src/ffi.rs` (panic перехватывается, секреты затираются).
