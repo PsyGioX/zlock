@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window
     private void SetBusy(bool busy)
     {
         Busy.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-        Pages.IsEnabled = !busy;
+        // Grid — не Control и IsEnabled не имеет; отключённый NavigationView отключает и всё содержимое.
         Nav.IsEnabled = !busy;
         if (busy) Status.IsOpen = false;
     }
