@@ -35,10 +35,11 @@ public sealed partial class MainWindow : Window
         ApplyTheme();
         SystemBackdrop = new MicaBackdrop();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1040, 820));
-        WireCards(Root);
+        // оформление не должно мешать запуску: любая ошибка здесь только пишется в crash.log
+        try { WireCards(Root); } catch (Exception ex) { Crash.Log(ex); }
         _ready = true;
-        ApplyFormat();
-        AnimatePage(PackPage);
+        try { ApplyFormat(); } catch (Exception ex) { Crash.Log(ex); }
+        try { AnimatePage(PackPage); } catch (Exception ex) { Crash.Log(ex); }
     }
 
     // ---------- language and theme ----------
@@ -114,7 +115,8 @@ public sealed partial class MainWindow : Window
         SettingsPage.Visibility = _page == "settings" ? Visibility.Visible : Visibility.Collapsed;
         AboutPage.Visibility = _page == "about" ? Visibility.Visible : Visibility.Collapsed;
 
-        AnimatePage(_page switch { "open" => OpenPage, "keys" => KeysPage, "settings" => SettingsPage, "about" => AboutPage, _ => PackPage });
+        try { AnimatePage(_page switch { "open" => OpenPage, "keys" => KeysPage, "settings" => SettingsPage, "about" => AboutPage, _ => PackPage }); }
+        catch (Exception ex) { Crash.Log(ex); }
 
         // Уходя со вкладки, очищаем её поля (пароли, пути, списки) и закрываем сообщение о статусе.
         if (previous != _page)
@@ -583,6 +585,26 @@ public sealed partial class MainWindow : Window
             },
             L.T("Keys created"),
             _ => { KeyPw1.Password = KeyPw2.Password = ""; });
+    }
+
+    // ---------- удаление ----------
+
+    private void Uninstall_Click(object sender, RoutedEventArgs e)
+    {
+        // лаунчер лежит на уровень выше app\ZLock.exe; он сам спросит подтверждение и покажет, что будет удалено
+        var launcher = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Uninstall.exe"));
+        if (!File.Exists(launcher))
+        {
+            Show(InfoBarSeverity.Warning, L.T("Uninstaller not found"),
+                 L.T("Uninstall.exe was not found next to ZLock.exe. Run it from the folder you extracted the release to."));
+            return;
+        }
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(launcher) { UseShellExecute = true });
+            Application.Current.Exit(); // программу нельзя удалить, пока она запущена
+        }
+        catch (Exception ex) { Show(InfoBarSeverity.Error, L.T("Error"), ex.Message); }
     }
 
     // ---------- О ПРОГРАММЕ ----------

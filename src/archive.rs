@@ -910,6 +910,19 @@ pub fn unpack_with(archive: &Path, dest: &Path, secrets: impl FnOnce(&Header) ->
 
 // ---------- обычные ZIP (любые методы сжатия, ZipCrypto и WinZip AES) ----------
 
+/// Имена, которые Windows трактует особо: устройства (CON, NUL, COM1…), завершающие точка/пробел
+/// (молча отбрасываются и дают коллизии), символы `<>"|?*` и управляющие. Проверяется при распаковке на Windows.
+pub(crate) fn windows_unfriendly(part: &str) -> bool {
+    if part.ends_with('.') || part.ends_with(' ') || part.chars().any(|c| c.is_control() || "<>\"|?*".contains(c)) {
+        return true;
+    }
+    let stem = part.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit())
+}
+
 /// Безопасный путь для обычного ZIP. Старые утилиты Windows пишут `\` — приводим к `/`;
 /// пустые части и `.` пропускаются, а `..`, абсолютные пути и `:` отвергаются.
 pub(crate) fn plain_rel(name: &str) -> Result<PathBuf> {
@@ -929,6 +942,7 @@ pub(crate) fn plain_rel(name: &str) -> Result<PathBuf> {
             "" | "." => {}
             ".." => return Err(unsafe_name()),
             _ if part.contains([':', '\0']) => return Err(unsafe_name()),
+            _ if cfg!(windows) && windows_unfriendly(part) => return Err(unsafe_name()),
             _ => p.push(part),
         }
     }
@@ -1292,6 +1306,18 @@ mod tests {
     }
 
     // ---------- расширение .zlock ----------
+
+    #[test]
+    fn windows_special_names_are_flagged() {
+        for bad in [
+            "con", "NUL.txt", "Aux", "com1", "LPT9.log", "a.", "a ", "a|b", "q?", "x\u{1}y", "CONIN$",
+        ] {
+            assert!(windows_unfriendly(bad), "{bad:?}");
+        }
+        for ok in ["console", "report.txt", "com10", "comma", "nul_file", ".hidden", "a.b"] {
+            assert!(!windows_unfriendly(ok), "{ok:?}");
+        }
+    }
 
     #[test]
     fn extension_is_normalised() {

@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: MIT
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[path = "uninstall.rs"]
+mod uninstall;
+
 use std::env;
 use std::path::PathBuf;
 use std::process::Command;
@@ -35,6 +38,13 @@ fn main() {
         .ok()
         .and_then(|p| p.parent().map(PathBuf::from))
         .unwrap_or_default();
+    // ZLock.exe --uninstall (также запускается кнопкой в настройках программы)
+    if env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == "--uninstall" || a == "--stage2")
+    {
+        std::process::exit(uninstall::run(&dir));
+    }
     let target = dir.join("app").join("ZLock.exe");
     if !target.is_file() {
         fail(&format!(

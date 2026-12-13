@@ -15,6 +15,10 @@ build = "build.rs"
 name = "ZLock"
 path = "src/main.rs"
 
+[[bin]]
+name = "Uninstall"
+path = "src/uninstall_main.rs"
+
 # Отдельный пакет: не входит в сборку ядра и CLI
 [workspace]
 

@@ -372,6 +372,8 @@ fn prepare(dest: &Path, items: &[Item]) -> Result<PathBuf> {
 
 fn new_file(root: &Path, rel: &Path, created: &mut Created) -> Result<File> {
     let out = root.join(rel);
+    // сначала проверка ссылок, потом создание каталогов: create_dir_all иначе пошёл бы по ссылке за пределы папки
+    ensure_no_symlinks(root, &out)?;
     if let Some(p) = out.parent() {
         fs::create_dir_all(p)?;
     }
@@ -760,6 +762,16 @@ pub fn write_sidecar(archive: &Path) -> Result<(PathBuf, String)> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let p = sidecar_path(archive);
+    // не пишем «сквозь» ссылку и не затираем что-либо, кроме обычного файла
+    if let Ok(m) = fs::symlink_metadata(&p) {
+        if !m.file_type().is_file() {
+            bail!(tr!(
+                "{} exists and is not a regular file",
+                "{} существует и не является обычным файлом",
+                p.display()
+            ));
+        }
+    }
     fs::write(&p, format!("{hash}  {name}\n"))
         .with_context(|| tr!("could not create {}", "не удалось создать {}", p.display()))?;
     Ok((p, hash))
@@ -1142,6 +1154,22 @@ mod tests {
         c.sha256 = Some(hash.clone());
         let e = unpack_with_credentials(&out, &d.join("o"), c).unwrap_err().to_string();
         assert!(e.contains("SHA-256") && !d.join("o").exists(), "{e}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sidecar_refuses_symlink_target() {
+        let d = std::env::temp_dir().join(format!("zl-sc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let victim = d.join("victim.txt");
+        fs::write(&victim, "keep").unwrap();
+        let arc = d.join("a.7z");
+        fs::write(&arc, "data").unwrap();
+        std::os::unix::fs::symlink(&victim, sidecar_path(&arc)).unwrap();
+        assert!(write_sidecar(&arc).is_err());
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

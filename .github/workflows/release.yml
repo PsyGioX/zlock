@@ -139,12 +139,15 @@ jobs:
           }
           $launcher = "launcher/target/x86_64-pc-windows-msvc/release/ZLock.exe"
           if (-not (Test-Path $launcher)) { throw "Не собран лаунчер $launcher" }
-          # Корень архива: ZLock.exe (лаунчер), app/ (программа и библиотеки), docs/ (README, LICENSE)
+          $uninstaller = "launcher/target/x86_64-pc-windows-msvc/release/Uninstall.exe"
+          if (-not (Test-Path $uninstaller)) { throw "Не собран деинсталлятор $uninstaller" }
+          # Корень архива: ZLock.exe (лаунчер), Uninstall.exe (удаление), app/ (программа и библиотеки), docs/ (README, LICENSE)
           $name = "zlock-gui-${{ needs.prepare.outputs.tag }}-win-x64"
           $pkg = "pkg"
           New-Item -ItemType Directory "$pkg/app", "$pkg/docs" -Force | Out-Null
           Copy-Item "publish/*" "$pkg/app" -Recurse
           Copy-Item $launcher "$pkg/ZLock.exe"
+          Copy-Item $uninstaller "$pkg/Uninstall.exe"
           Copy-Item LICENSE, README.md "$pkg/docs"
           Compress-Archive -Path "$pkg/*" -DestinationPath "$name.zip"
       - uses: actions/upload-artifact@v7
@@ -198,7 +201,7 @@ jobs:
             echo
             echo "| Файл | Назначение |"
             echo "|---|---|"
-            echo "| \`zlock-gui-*-win-x64.zip\` | Графический интерфейс (WinUI 3), Windows 10 1809+ / 11, x64. Распаковать и запустить \`ZLock.exe\` (программа лежит в папке \`app\`, документы — в \`docs\`) |"
+            echo "| \`zlock-gui-*-win-x64.zip\` | Графический интерфейс (WinUI 3), Windows 10 1809+ / 11, x64. Распаковать и запустить \`ZLock.exe\` (программа лежит в папке \`app\`, документы — в \`docs\`); полное удаление — \`Uninstall.exe\` |"
             echo "| \`zlock-cli-*-x86_64-pc-windows-msvc.zip\` | Терминальная утилита, Windows x64 |"
             echo "| \`zlock-cli-*-x86_64-unknown-linux-gnu.tar.gz\` | Терминальная утилита, Linux x64 |"
             echo

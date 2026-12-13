@@ -261,6 +261,15 @@
                             <ComboBoxItem Content="Light" />
                             <ComboBoxItem Content="Dark" />
                         </ComboBox>
+
+                        <Border Style="{StaticResource CardStyle}" MaxWidth="900" HorizontalAlignment="Left">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Uninstall" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                                           Text="Removes the program folder and your ZLock Vault settings. Your archives, keys and extracted files are not touched." />
+                                <Button Content="Uninstall ZLock Vault…" Click="Uninstall_Click" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
 
