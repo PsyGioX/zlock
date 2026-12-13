@@ -19,7 +19,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <Version>0.3.2</Version>
+    <Version>0.3.3</Version>
     <Authors>PsyGioX</Authors>
     <Company>PsyGioX</Company>
     <Product>ZLock Vault</Product>

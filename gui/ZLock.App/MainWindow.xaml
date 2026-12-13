@@ -59,6 +59,19 @@
                         </Border>
 
                         <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="10">
+                                <ComboBox x:Name="FormatBox" Header="Archive format" HorizontalAlignment="Stretch"
+                                          SelectedIndex="0" SelectionChanged="Format_Changed">
+                                    <ComboBoxItem Content="ZLOCK (.zlock): all protection factors, names hidden" Tag="zlock" />
+                                    <ComboBoxItem Content="ZIP (.zip): AES-256 password, opens in any archiver" Tag="zip" />
+                                    <ComboBoxItem Content="7z (.7z): AES-256 password, names encrypted" Tag="7z" />
+                                    <ComboBoxItem Content="tar.gz (.tar.gz): no encryption" Tag="tar.gz" />
+                                </ComboBox>
+                                <TextBlock x:Name="FormatNote" TextWrapping="Wrap" Opacity="0.7" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border x:Name="FactorsCard" Style="{StaticResource CardStyle}">
                             <StackPanel Spacing="14">
                                 <TextBlock Text="Protection factors" Style="{StaticResource SubtitleTextBlockStyle}" />
 
@@ -109,6 +122,7 @@
                                     <Button Grid.Column="1" Content="Browse…" VerticalAlignment="Bottom" Click="BrowseOut_Click" />
                                 </Grid>
                                 <CheckBox x:Name="Overwrite" Content="Overwrite if the file exists" />
+                                <CheckBox x:Name="ShaCheck" Content="Also create a SHA-256 file (.sha256) to check integrity later" />
                             </StackPanel>
                         </Border>
 
@@ -135,7 +149,7 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="ArcPath" Header="Archive (.zlock or .zip)" />
+                                    <TextBox x:Name="ArcPath" Header="Archive (.zlock, .zip, .7z, .rar, .tar.gz…)" />
                                     <Button Grid.Column="1" Content="Browse…" VerticalAlignment="Bottom" Click="BrowseArchive_Click" />
                                     <Button Grid.Column="2" Content="Show contents" VerticalAlignment="Bottom" Click="LoadInfo_Click" />
                                 </Grid>
@@ -163,6 +177,25 @@
                                             VerticalAlignment="Bottom" Click="BrowseKey_Click" IsEnabled="False" />
                                 </Grid>
                                 <PasswordBox x:Name="OpKeyPw" Header="Secret key password" PasswordRevealMode="Peek" IsEnabled="False" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="10">
+                                <CheckBox x:Name="VerifySha" Content="Check the archive SHA-256 before extracting (optional)"
+                                          Checked="VerifySha_Changed" Unchecked="VerifySha_Changed" />
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ShaValue" Header="Expected SHA-256 (hash or .sha256 file; empty = file next to the archive)"
+                                             FontFamily="Consolas" IsEnabled="False" />
+                                    <Button x:Name="BrowseShaBtn" Grid.Column="1" Content="Browse…" VerticalAlignment="Bottom"
+                                            Click="BrowseSha_Click" IsEnabled="False" />
+                                </Grid>
+                                <TextBlock x:Name="ShaNote" TextWrapping="Wrap" Opacity="0.7"
+                                           Text="If the hash does not match, nothing is extracted and no password is asked." />
                             </StackPanel>
                         </Border>
 
@@ -239,7 +272,17 @@
                         <TextBlock Text="© 2026 PsyGioX. MIT License." />
                         <TextBlock x:Name="VersionText" />
                         <TextBlock TextWrapping="Wrap"
-                                   Text="ZIP archives with AES-256, Argon2id and hybrid post-quantum encryption (ML-KEM-768 + X25519). Rust core, WinUI 3 interface." />
+                                   Text="Archiver with strong encryption: AES-256, Argon2id and hybrid post-quantum protection (ML-KEM-768 + X25519). Rust core, WinUI 3 interface." />
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="What it can do" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock TextWrapping="Wrap" Text="• Create .zlock, ZIP (AES-256), 7z (AES-256, encrypted names) and tar.gz archives." />
+                                <TextBlock TextWrapping="Wrap" Text="• Extract .zlock, ZIP of any kind, 7z, RAR, tar, tar.gz, tar.bz2, tar.xz and tar.zst." />
+                                <TextBlock TextWrapping="Wrap" Text="• .zlock hides file names, sizes and file count; it can be locked to a password, a phrase, hardware and a post-quantum key." />
+                                <TextBlock TextWrapping="Wrap" Text="• Optional SHA-256 file and check before extracting: tampering is caught before any file is written." />
+                                <TextBlock TextWrapping="Wrap" Text="• Extraction never overwrites files and never follows links out of the destination folder." />
+                            </StackPanel>
+                        </Border>
                         <HyperlinkButton Content="GitHub.com/PsyGioX" NavigateUri="https://github.com/PsyGioX" Padding="0" />
 
                         <Border Style="{StaticResource CardStyle}">

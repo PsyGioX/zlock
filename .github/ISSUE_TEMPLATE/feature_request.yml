@@ -1,0 +1,34 @@
+name: Предложение / Feature request
+description: Идея новой возможности или улучшения
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу нужно решить
+      description: Опишите ситуацию, а не только решение.
+    validations: { required: true }
+  - type: textarea
+    id: solution
+    attributes:
+      label: Предлагаемое решение
+    validations: { required: true }
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативы
+  - type: dropdown
+    id: area
+    attributes:
+      label: Область
+      options: [GUI, CLI, Форматы архивов, Шифрование и безопасность, Сборка и релизы, Документация]
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверка
+      options:
+        - label: Предложение не ослабляет защиту (проверки до записи, запрет перезаписи и т. п.)
+          required: false
+        - label: Я готов(а) помочь с реализацией или тестированием
+          required: false

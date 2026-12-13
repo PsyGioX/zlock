@@ -6,7 +6,8 @@
 
 Утилита на Rust для Windows и Linux: создаёт архивы **`.zlock`** (внутри обычный ZIP с AES-256)
 с многофакторной защитой и **постквантовым шифрованием на ключ получателя**,
-а также распаковывает **любые обычные ZIP** (см. ниже).
+умеет создавать **ZIP (AES-256), 7z (AES-256) и tar.gz**, а распаковывает **ZIP любого вида, 7z, RAR и tar** (см. ниже).
+По желанию создаёт и проверяет **SHA-256 архива** — до распаковки.
 Два интерфейса: **графический (WinUI 3, Windows)** и терминальный (Windows, Linux).
 
 Автор: **[PsyGioX](https://github.com/PsyGioX)** · GitHub.com/PsyGioX
@@ -25,7 +26,7 @@
 ## Графический интерфейс (Windows)
 
 WinUI 3 (Windows App SDK) с Mica-фоном и Fluent-стилем: вкладки «Создать», «Открыть», «Ключи», «О программе»,
-перетаскивание файлов в окно, выбор факторов переключателями, кнопки «Очистить все поля»; при смене вкладки поля (в том числе пароли) очищаются. Ядро — та же Rust-библиотека (`zlock_core.dll`).
+перетаскивание файлов в окно, выбор формата архива, выбор факторов переключателями, необязательная проверка SHA-256, плавные анимации (учитывают системную настройку анимаций), кнопки «Очистить все поля»; при смене вкладки поля (в том числе пароли) очищаются. Ядро — та же Rust-библиотека (`zlock_core.dll`).
 Секреты передаются в ядро напрямую в памяти — не через аргументы командной строки и не через переменные окружения.
 
 Скачайте `zlock-gui-*-win-x64.zip` со страницы Releases, распакуйте целиком, запустите `ZLock.exe` из корня
@@ -35,8 +36,8 @@ WinUI 3 (Windows App SDK) с Mica-фоном и Fluent-стилем: вклад�
 ```
 gui/ZLock.App/              WinUI 3 приложение (XAML + C#)
 gui/ZLock.Interop.Tests/    тест моста C# ↔ Rust (работает на Linux)
-src/ffi.rs                  C-интерфейс ядра (7 функций zlock_*)
-launcher/                   крошечный ZLock.exe для корня релиза (запускает app\ZLock.exe)
+src/ffi.rs                  C-интерфейс ядра (8 функций zlock_*)
+launcher/                   крошечный ZLock.exe с иконкой для корня релиза (запускает app\ZLock.exe)
 ```
 
 ## Установка
@@ -45,7 +46,7 @@ launcher/                   крошечный ZLock.exe для корня ре�
 cargo install --git https://github.com/PsyGioX/zlock --locked
 # или из исходников
 git clone https://github.com/PsyGioX/zlock && cd zlock
-cargo build --release          # нужен Rust 1.89+
+cargo build --release          # нужен Rust 1.89+ и компилятор C++ (для чтения RAR)
 ```
 
 Готовые сборки (GUI и CLI) — на странице Releases. К каждому релизу приложены `SHA256SUMS`,
@@ -53,8 +54,8 @@ cargo build --release          # нужен Rust 1.89+
 
 ```bash
 sha256sum -c SHA256SUMS                                  # Linux
-Get-FileHash .\zlock-gui-v0.3.2-win-x64.zip -Algorithm SHA256   # PowerShell
-gh attestation verify zlock-gui-v0.3.2-win-x64.zip --repo PsyGioX/zlock
+Get-FileHash .\zlock-gui-v0.3.3-win-x64.zip -Algorithm SHA256   # PowerShell
+gh attestation verify zlock-gui-v0.3.3-win-x64.zip --repo PsyGioX/zlock
 ```
 
 Сборка GUI из исходников (Windows, .NET 8 SDK + Rust):
@@ -72,8 +73,21 @@ zlock pack docs/ report.pdf -o secret.zlock --password --phrase --hw
 zlock info   secret.zlock
 zlock unpack secret.zlock -d out/
 
-# любой обычный ZIP (WinZip, 7-Zip, Info-ZIP…): пароль спросят, только если архив зашифрован
+# любой чужой архив (ZIP, 7z, RAR, tar.gz…): формат определяется по содержимому, пароль спросят, только если он нужен
 zlock unpack photos.zip -d out/
+zlock unpack backup.7z  -d out/
+zlock unpack old.rar    -d out/
+
+# выбор формата при создании: zlock (по умолчанию), zip, 7z, tar.gz
+zlock pack docs/ -o docs.7z  --format 7z            # AES-256, имена тоже шифруются (пароль обязателен)
+zlock pack docs/ -o docs.zip --format zip           # ZIP с AES-256 (пароль обязателен)
+zlock pack docs/ -o docs.tar.gz --format tar.gz     # без шифрования
+
+# SHA-256 — только если вы сами этого хотите
+zlock pack docs/ -o secret.zlock --password --sha256   # рядом появится secret.zlock.sha256
+zlock unpack secret.zlock -d out/ --sha256             # сверка ДО распаковки и запроса пароля
+zlock unpack secret.zlock -d out/ --sha256 <ХЭШ>       # или с хэшем из надёжного источника (также SHA256SUMS)
+zlock sha256 secret.zlock                              # просто посчитать хэш
 
 # постквантовый режим: шифрование на публичный ключ получателя
 zlock keygen -o alice                      # alice.pub (передать) и alice.key (хранить!)
@@ -87,6 +101,29 @@ zlock pack data/ -o srv.zlock --password --for-hwid <HWID>
 
 Секреты вводятся скрытно. Для скриптов: `ZLOCK_PASSWORD`, `ZLOCK_PHRASE`, `ZLOCK_KEY_PASSWORD`
 (внимание: переменные окружения видны другим процессам пользователя).
+
+## Форматы
+
+| Формат | Создание | Распаковка | Шифрование |
+|---|---|---|---|
+| `.zlock` (ZLOCK3, ZLOCK2) | да (по умолчанию) | да | AES-256 + Argon2id, фраза/железо/PQ-ключ, имена скрыты |
+| ZIP (все методы сжатия) | да, `--format zip` | да | AES-256 (при создании); ZipCrypto и AES (при чтении) |
+| 7z | да, `--format 7z` | да | AES-256, имена шифруются |
+| RAR | нет | да (только чтение) | пароль, в т. ч. шифрованные заголовки |
+| tar, tar.gz/.tgz, tar.bz2, tar.xz, tar.zst, одиночные .gz/.bz2/.xz/.zst | tar.gz | да | нет |
+
+Чужие форматы проходят те же проверки, что и ZIP: сначала проверка всего архива, потом запись; без перезаписи, без `..`,
+абсолютных путей и ссылок (они пропускаются с предупреждением). В них нет манифеста zlock, поэтому состав не аутентифицирован
+(кроме AES-шифрованных 7z/ZIP, где подмена шифртекста обнаруживается). Для tar.gz защиты нет вообще — для секретов выбирайте `.zlock` или 7z.
+RAR читается библиотекой `unrar` (исходный код RARLAB разрешает только распаковку, создавать RAR-архивы нельзя).
+
+## SHA-256 архива (по желанию)
+
+Контрольная сумма **не создаётся и не проверяется, пока вы сами не попросите** (`--sha256` / флажки в GUI).
+Файл `<архив>.sha256` пишется в формате `sha256sum`; при распаковке хэш сверяется **до** разбора архива, запроса паролей и записи файлов —
+подменённый или повреждённый архив отвергается сразу. Ожидаемое значение можно задать хэшем (`sha256:…`), путём к файлу `.sha256`/`SHA256SUMS`
+или оставить пустым — тогда берётся файл рядом с архивом. Хэш рядом с архивом защищает от повреждений, но не от злоумышленника,
+который подменил оба файла: храните хэш отдельно или берите его из доверенного источника.
 
 ## Расширение `.zlock` и обычные ZIP
 

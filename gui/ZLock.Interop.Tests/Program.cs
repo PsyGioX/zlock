@@ -50,4 +50,23 @@ var errored = false;
 try { Core.Pack([], zip, 0, null, null, null, null); } catch (ZLockException) { errored = true; }
 Check(errored, "пустые аргументы → ошибка, без падения");
 
+// форматы 7z / tar.gz / zip и необязательный SHA-256
+foreach (var (fmt, ext, pw) in new[] { ("7z", ".7z", "п@роль-12345"), ("zip", ".zip", "п@роль-12345"), ("tar.gz", ".tar.gz", (string?)null) })
+{
+    var outFile = Core.Pack([Path.Combine(d, "data")], Path.Combine(d, "fmt-" + fmt.Replace('.', '_') + ext),
+        pw is null ? 0u : Core.FlagPassword | Core.FlagSha256, null, null, pw, null, fmt);
+    var fi = Core.Info(outFile);
+    Check(fi.Generic && fi.NeedsPassword == (pw is not null), "info: " + fmt);
+    var dst = Path.Combine(d, "out-" + fmt.Replace('.', '_'));
+    Core.Unpack(outFile, dst, null, pw, null, null, pw is not null);
+    Check(File.ReadAllText(Path.Combine(dst, "data", "file.txt")) == "привет из C#", "полный цикл: " + fmt);
+}
+var shaFile = Path.Combine(d, "fmt-7z.7z");
+Check(Core.Sha256(shaFile).Length == 64, "sha256 файла");
+File.AppendAllText(shaFile, "x");
+var shaRejected = false;
+try { Core.Unpack(shaFile, Path.Combine(d, "sha-bad"), null, "п@роль-12345", null, null, true); }
+catch (ZLockException) { shaRejected = true; }
+Check(shaRejected && !Directory.Exists(Path.Combine(d, "sha-bad")), "SHA-256 не совпал: ничего не распаковано");
+
 Console.WriteLine("Все проверки пройдены · GitHub.com/PsyGioX");

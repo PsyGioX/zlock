@@ -23,7 +23,7 @@ public sealed record ArchiveInfo(
     [property: JsonPropertyName("generic")] bool Generic = false,
     [property: JsonPropertyName("hidden")] bool Hidden = false)
 {
-    /// true — обычный ZIP (не архив zlock): из защиты возможен только пароль, целостность — по CRC.
+    /// Generic = true — не архив zlock (ZIP/7z/RAR/tar): из защиты возможен только пароль.
     public bool NeedsHardware => Factors.Split(',').Contains("hw");
     public bool NeedsPhrase => Factors.Split(',').Contains("phrase");
     public bool NeedsPassword => Factors.Split(',').Contains("password");
@@ -60,6 +60,7 @@ internal static class Native
         [MarshalAs(UnmanagedType.LPUTF8Str)] string inputs,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string output,
         uint flags,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? format,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? forHwid,
         byte[]? phrase, byte[]? password,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? recipient,
@@ -73,15 +74,21 @@ internal static class Native
     internal static extern int zlock_unpack(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string archive,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string dest,
+        uint flags,
         byte[]? phrase, byte[]? password,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? keyPath,
         byte[]? keyPassword,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? sha256,
         out IntPtr result);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int zlock_sha256(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path, out IntPtr result);
 }
 
 public static class Core
 {
-    public const uint FlagHw = 1, FlagPhrase = 2, FlagPassword = 4, FlagAllowWeak = 8, FlagForce = 16;
+    public const uint FlagHw = 1, FlagPhrase = 2, FlagPassword = 4, FlagAllowWeak = 8, FlagForce = 16, FlagSha256 = 32;
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
@@ -120,17 +127,20 @@ public static class Core
     }
 
     public static string Pack(IEnumerable<string> inputs, string output, uint flags, string? forHwid,
-                              string? phrase, string? password, string? recipientPub)
+                              string? phrase, string? password, string? recipientPub,
+                              string format = "zlock")
     {
         var ph = Secret(phrase); var pw = Secret(password);
         try
         {
-            var rc = Native.zlock_pack(string.Join('\n', inputs), output, flags,
+            var rc = Native.zlock_pack(string.Join('\n', inputs), output, flags, format,
                 string.IsNullOrWhiteSpace(forHwid) ? null : forHwid.Trim(), ph, pw, recipientPub, out var p);
             return Take(rc, p);
         }
         finally { Wipe(ph); Wipe(pw); }
     }
+
+    public static string Sha256(string path) { var rc = Native.zlock_sha256(path, out var p); return Take(rc, p); }
 
     public static ArchiveInfo Info(string archive)
     {
@@ -139,13 +149,15 @@ public static class Core
     }
 
     public static string Unpack(string archive, string dest, string? phrase, string? password,
-                                string? keyPath, string? keyPassword)
+                                string? keyPath, string? keyPassword,
+                                bool verifySha256 = false, string? sha256 = null)
     {
         var ph = Secret(phrase); var pw = Secret(password); var kp = Secret(keyPassword);
         try
         {
-            var rc = Native.zlock_unpack(archive, dest, ph, pw,
-                string.IsNullOrWhiteSpace(keyPath) ? null : keyPath, kp, out var p);
+            var rc = Native.zlock_unpack(archive, dest, verifySha256 ? FlagSha256 : 0, ph, pw,
+                string.IsNullOrWhiteSpace(keyPath) ? null : keyPath, kp,
+                string.IsNullOrWhiteSpace(sha256) ? null : sha256.Trim(), out var p);
             return Take(rc, p);
         }
         finally { Wipe(ph); Wipe(pw); Wipe(kp); }

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Уязвимость / Security vulnerability
+    url: https://github.com/PsyGioX/zlock/security/advisories/new
+    about: Не создавайте публичный issue. Отправьте приватный отчёт (см. SECURITY.md).
+  - name: Автор / Author
+    url: https://github.com/PsyGioX
+    about: GitHub.com/PsyGioX

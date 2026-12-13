@@ -1,0 +1,61 @@
+name: Ошибка / Bug report
+description: Что-то работает не так (не для уязвимостей — для них см. SECURITY.md)
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо, что сообщаете! **Не прикладывайте пароли, ключи `.key` и реальные секретные архивы.**
+        Уязвимости отправляйте приватно: Security → Report a vulnerability.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Где проявляется
+      options: [GUI (Windows), CLI (Windows), CLI (Linux), Библиотека zlock_core / C-интерфейс]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Версия
+      description: "`zlock --version` или вкладка «О программе»"
+      placeholder: "0.3.3"
+    validations: { required: true }
+  - type: input
+    id: os
+    attributes:
+      label: Операционная система
+      placeholder: "Windows 11 23H2 x64 / Ubuntu 24.04"
+    validations: { required: true }
+  - type: dropdown
+    id: format
+    attributes:
+      label: Формат архива
+      options: [".zlock", ZIP, 7z, RAR, tar / tar.gz / tar.bz2 / tar.xz / tar.zst, Не относится]
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Открыть вкладку «Создать»
+        2. Выбрать формат 7z …
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидалось и что произошло
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Сообщение об ошибке / вывод команды
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверка
+      options:
+        - label: Я не приложил(а) пароли, ключи и конфиденциальные данные
+          required: true
+        - label: Я не нашёл(ла) такого же issue
+          required: true

@@ -26,6 +26,8 @@ pub const FLAG_PHRASE: u32 = 2;
 pub const FLAG_PASSWORD: u32 = 4;
 pub const FLAG_ALLOW_WEAK: u32 = 8;
 pub const FLAG_FORCE: u32 = 16;
+/// pack: создать рядом файл `.sha256`; unpack: сверить SHA-256 архива до распаковки.
+pub const FLAG_SHA256: u32 = 32;
 
 unsafe fn text(p: *const c_char) -> Result<Option<String>> {
     if p.is_null() {
@@ -128,7 +130,8 @@ pub unsafe extern "C" fn zlock_keygen(
 }
 
 /// Создаёт архив. `inputs` — пути через '\n'. `flags` — FLAG_*.
-/// Расширение результата всегда `.zlock` (`.zip` заменяется); в `*out` — итоговый путь.
+/// `format`: "zlock" (по умолчанию), "zip", "7z", "tar.gz" — расширение результата подставляется
+/// само (`a.zip` → `a.zlock`); в `*out` — итоговый путь. Кроме zlock, доступен только пароль.
 /// Факторы pq определяется непустым `recipient` (путь к .pub); `for_hwid` включает hw.
 ///
 /// # Safety
@@ -139,6 +142,7 @@ pub unsafe extern "C" fn zlock_pack(
     inputs: *const c_char,
     output: *const c_char,
     flags: u32,
+    format: *const c_char,
     for_hwid: *const c_char,
     phrase: *const c_char,
     password: *const c_char,
@@ -152,6 +156,7 @@ pub unsafe extern "C" fn zlock_pack(
             .map(PathBuf::from)
             .collect();
         let output = required(output, "output")?;
+        let format = crate::formats::Format::parse(&text(format)?.unwrap_or_default())?;
         let for_hwid = text(for_hwid)?;
         let recipient = text(recipient)?.map(PathBuf::from);
         let factors = Factors {
@@ -170,6 +175,8 @@ pub unsafe extern "C" fn zlock_pack(
             for_hwid,
             allow_weak: flags & FLAG_ALLOW_WEAK != 0,
             force: flags & FLAG_FORCE != 0,
+            format,
+            sha256: flags & FLAG_SHA256 != 0,
         })?;
         Ok(created.to_string_lossy().into_owned())
     })
@@ -193,8 +200,10 @@ pub unsafe extern "C" fn zlock_info(archive: *const c_char, out: *mut *mut c_cha
     })
 }
 
-/// Проверяет и распаковывает архив zlock или любой обычный ZIP.
-/// Нужные факторы определяются по заголовку архива (у обычного ZIP — только `password`).
+/// Проверяет и распаковывает архив zlock, ZIP, 7z, RAR или tar.*.
+/// Нужные факторы определяются по заголовку архива (у чужих форматов — только `password`).
+/// С `FLAG_SHA256` до распаковки сверяется SHA-256 архива: `sha256` — хеш или путь к `.sha256`,
+/// пусто — файл `<архив>.sha256` рядом. Без флага проверка не выполняется.
 ///
 /// # Safety
 /// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
@@ -202,10 +211,12 @@ pub unsafe extern "C" fn zlock_info(archive: *const c_char, out: *mut *mut c_cha
 pub unsafe extern "C" fn zlock_unpack(
     archive: *const c_char,
     dest: *const c_char,
+    flags: u32,
     phrase: *const c_char,
     password: *const c_char,
     key_path: *const c_char,
     key_password: *const c_char,
+    sha256: *const c_char,
     out: *mut *mut c_char,
 ) -> i32 {
     guard(out, || unsafe {
@@ -219,9 +230,24 @@ pub unsafe extern "C" fn zlock_unpack(
                 password: secret(password)?,
                 key_path: text(key_path)?.map(PathBuf::from),
                 key_password: secret(key_password)?,
+                sha256: (flags & FLAG_SHA256 != 0)
+                    .then(|| text(sha256))
+                    .transpose()?
+                    .map(Option::unwrap_or_default),
             },
         )?;
         Ok(dest)
+    })
+}
+
+/// SHA-256 файла (hex, 64 символа) — например, чтобы показать или опубликовать контрольную сумму.
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_sha256(path: *const c_char, out: *mut *mut c_char) -> i32 {
+    guard(out, || unsafe {
+        crate::formats::sha256_file(Path::new(&required(path, "path")?))
     })
 }
 
@@ -261,7 +287,8 @@ mod tests {
             zlock_pack(
                 inputs.as_ptr(),
                 req.as_ptr(),
-                FLAG_PASSWORD,
+                FLAG_PASSWORD | FLAG_SHA256,
+                null(),
                 null(),
                 null(),
                 c("пароль-12345").as_ptr(),
@@ -286,8 +313,10 @@ mod tests {
             zlock_unpack(
                 zip.as_ptr(),
                 outdir.as_ptr(),
+                0,
                 null(),
                 c("не тот").as_ptr(),
+                null(),
                 null(),
                 null(),
                 &mut out,
@@ -296,14 +325,47 @@ mod tests {
         assert!(take(rc, out).is_err());
         assert!(!d.join("out").exists());
 
+        // SHA-256 по желанию: файл .sha256 создан по FLAG_SHA256 и совпадает с zlock_sha256
+        assert!(d.join("x.zlock.sha256").exists());
+        let rc = unsafe { zlock_sha256(zip.as_ptr(), &mut out) };
+        let hash = take(rc, out).unwrap();
+        assert!(std::fs::read_to_string(d.join("x.zlock.sha256"))
+            .unwrap()
+            .starts_with(&hash));
+
+        // подмена архива: с проверкой SHA-256 отказ ДО разбора, без проверки — решает уже сам формат
+        let orig = std::fs::read(d.join("x.zlock")).unwrap();
+        let mut bad = orig.clone();
+        let n = bad.len() / 2;
+        bad[n] ^= 1;
+        std::fs::write(d.join("x.zlock"), &bad).unwrap();
         let rc = unsafe {
             zlock_unpack(
                 zip.as_ptr(),
                 outdir.as_ptr(),
+                FLAG_SHA256,
                 null(),
                 c("пароль-12345").as_ptr(),
                 null(),
                 null(),
+                null(), // пусто → файл .sha256 рядом
+                &mut out,
+            )
+        };
+        assert!(take(rc, out).unwrap_err().contains("SHA-256"));
+        assert!(!d.join("out").exists());
+        std::fs::write(d.join("x.zlock"), &orig).unwrap();
+
+        let rc = unsafe {
+            zlock_unpack(
+                zip.as_ptr(),
+                outdir.as_ptr(),
+                FLAG_SHA256,
+                null(),
+                c("пароль-12345").as_ptr(),
+                null(),
+                null(),
+                c(&hash).as_ptr(), // явный хеш вместо файла
                 &mut out,
             )
         };
@@ -314,9 +376,9 @@ mod tests {
     #[test]
     fn missing_arguments_are_errors_not_crashes() {
         let mut out = null_mut();
-        let rc = unsafe { zlock_pack(null(), null(), 0, null(), null(), null(), null(), &mut out) };
+        let rc = unsafe { zlock_pack(null(), null(), 0, null(), null(), null(), null(), null(), &mut out) };
         assert!(take(rc, out).unwrap_err().contains("inputs"));
-        let rc = unsafe { zlock_unpack(null(), null(), null(), null(), null(), null(), null_mut()) };
+        let rc = unsafe { zlock_unpack(null(), null(), 0, null(), null(), null(), null(), null(), null_mut()) };
         assert_eq!(rc, 1); // out == NULL допустим
     }
 

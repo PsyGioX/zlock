@@ -7,6 +7,7 @@ use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::path::PathBuf;
 use zeroize::Zeroizing;
 use zlock_core::archive::{self, Credentials, PackOpts};
+use zlock_core::formats::{self, Format};
 use zlock_core::kdf::Factors;
 use zlock_core::tr;
 use zlock_core::{hwid, i18n, pq, WATERMARK};
@@ -31,9 +32,15 @@ enum Cmd {
         /// Files and folders to pack
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
-        /// Path of the archive to create (the .zlock extension is added or replaces .zip)
+        /// Path of the archive to create (the extension of the chosen format is added)
         #[arg(short, long)]
         output: PathBuf,
+        /// Archive format: zlock (all factors, hidden names), zip or 7z (password only), tar.gz (no encryption)
+        #[arg(short, long, default_value = "zlock", value_name = "FORMAT")]
+        format: String,
+        /// Also write ARCHIVE.sha256 with the archive's SHA-256 checksum
+        #[arg(long)]
+        sha256: bool,
         #[command(flatten)]
         factors: FactorArgs,
         /// Encrypt to the recipient's post-quantum public key (.pub)
@@ -49,9 +56,12 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Verify and extract a .zlock archive or any standard ZIP
+    /// Verify and extract .zlock, ZIP, 7z, RAR and tar (.gz .bz2 .xz .zst) archives
     Unpack {
         archive: PathBuf,
+        /// Check the archive's SHA-256 before extracting: give a hash or a .sha256 file; without a value, ARCHIVE.sha256 is used
+        #[arg(long, value_name = "HASH|FILE", num_args = 0..=1, default_missing_value = "")]
+        sha256: Option<String>,
         /// Destination folder
         #[arg(short, long, default_value = ".")]
         dest: PathBuf,
@@ -61,6 +71,8 @@ enum Cmd {
     },
     /// Show protection settings and entries
     Info { archive: PathBuf },
+    /// Print the SHA-256 checksum of a file (for example, an archive)
+    Sha256 { file: PathBuf },
     /// Show the HWID of this machine
     Hwid,
     /// Create a post-quantum key pair (PREFIX.pub and PREFIX.key)
@@ -117,8 +129,8 @@ const HELP_RU: &[(&str, &str)] = &[
     ("Create a protected archive", "Создать защищённый архив"),
     ("Files and folders to pack", "Файлы и папки для упаковки"),
     (
-        "Path of the archive to create (the .zlock extension is added or replaces .zip)",
-        "Путь к создаваемому архиву (расширение .zlock добавится или заменит .zip)",
+        "Path of the archive to create (the extension of the chosen format is added)",
+        "Путь к создаваемому архиву (расширение выбранного формата добавится само)",
     ),
     (
         "Encrypt to the recipient's post-quantum public key (.pub)",
@@ -134,8 +146,24 @@ const HELP_RU: &[(&str, &str)] = &[
     ),
     ("Overwrite an existing archive", "Перезаписать существующий архив"),
     (
-        "Verify and extract a .zlock archive or any standard ZIP",
-        "Проверить и распаковать архив .zlock или любой обычный ZIP",
+        "Archive format: zlock (all factors, hidden names), zip or 7z (password only), tar.gz (no encryption)",
+        "Формат архива: zlock (все факторы, скрытые имена), zip или 7z (только пароль), tar.gz (без шифрования)",
+    ),
+    (
+        "Also write ARCHIVE.sha256 with the archive's SHA-256 checksum",
+        "Дополнительно записать ARCHIVE.sha256 с контрольной суммой SHA-256 архива",
+    ),
+    (
+        "Check the archive's SHA-256 before extracting: give a hash or a .sha256 file; without a value, ARCHIVE.sha256 is used",
+        "Сверить SHA-256 архива до распаковки: укажите хеш или файл .sha256; без значения берётся ARCHIVE.sha256",
+    ),
+    (
+        "Print the SHA-256 checksum of a file (for example, an archive)",
+        "Показать контрольную сумму SHA-256 файла (например, архива)",
+    ),
+    (
+        "Verify and extract .zlock, ZIP, 7z, RAR and tar (.gz .bz2 .xz .zst) archives",
+        "Проверить и распаковать архивы .zlock, ZIP, 7z, RAR и tar (.gz .bz2 .xz .zst)",
     ),
     ("Destination folder", "Папка назначения"),
     (
@@ -194,16 +222,20 @@ fn run() -> Result<()> {
         Cmd::Pack {
             inputs,
             output,
+            format,
+            sha256,
             factors,
             to,
             for_hwid,
             allow_weak,
             force,
         } => {
+            let format = Format::parse(&format)?;
             let f = Factors {
                 hw: factors.hw || for_hwid.is_some(),
                 phrase: factors.phrase,
-                password: factors.password,
+                // ZIP и 7z защищаются только паролем — он включается сам
+                password: factors.password || matches!(format, Format::Zip | Format::SevenZ),
                 pq: to.is_some(),
             };
             let phrase = if f.phrase {
@@ -226,20 +258,56 @@ fn run() -> Result<()> {
                 for_hwid,
                 allow_weak,
                 force,
+                format,
+                sha256,
             })?;
+            let prot = if f.any() { f.to_tag() } else { tr!("none", "нет") };
             println!(
                 "{}",
                 tr!(
-                    "Done: {} (factors: {})",
-                    "Готово: {} (факторы: {})",
+                    "Done: {} (protection: {})",
+                    "Готово: {} (защита: {})",
                     created.display(),
-                    f.to_tag()
+                    prot
                 )
             );
+            if sha256 {
+                let side = formats::sidecar_path(&created);
+                println!(
+                    "{}",
+                    tr!("SHA-256 written to {}", "SHA-256 записан в {}", side.display())
+                );
+            }
             Ok(())
         }
-        Cmd::Unpack { archive, dest, key } => {
+        Cmd::Unpack {
+            archive,
+            sha256,
+            dest,
+            key,
+        } => {
+            if let Some(expected) = &sha256 {
+                // проверка до любых вопросов и разбора архива
+                let got = formats::verify_sha256(&archive, Some(expected))?;
+                eprintln!("{}", tr!("SHA-256 matches: {}", "SHA-256 совпадает: {}", got));
+            }
             let (phrase, password, key_password) = match archive::detect(&archive)? {
+                archive::Kind::Foreign { format, encrypted } => {
+                    eprintln!(
+                        "{}",
+                        tr!(
+                            "{} archive (not created by zlock)",
+                            "Архив {} (создан не zlock)",
+                            format.label()
+                        )
+                    );
+                    let password = if encrypted {
+                        Some(ask(&tr!("Password: ", "Пароль: "), "ZLOCK_PASSWORD", false)?)
+                    } else {
+                        None
+                    };
+                    (None, password, None)
+                }
                 archive::Kind::Zlock(h) => {
                     eprintln!("{}", tr!("Required factors: {}", "Требуемые факторы: {}", h.f.to_tag()));
                     let phrase = if h.f.phrase {
@@ -291,6 +359,8 @@ fn run() -> Result<()> {
                     password,
                     key_path: key,
                     key_password,
+                    // хеш уже сверён выше: повторно хешировать большой архив не нужно
+                    sha256: None,
                 },
             )?;
             println!(
@@ -301,6 +371,14 @@ fn run() -> Result<()> {
                     dest.display()
                 )
             );
+            Ok(())
+        }
+        Cmd::Sha256 { file } => {
+            let name = file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            println!("{}  {name}", formats::sha256_file(&file)?);
             Ok(())
         }
         Cmd::Info { archive } => {
@@ -335,14 +413,7 @@ fn run() -> Result<()> {
                     )
                 );
             } else {
-                println!(
-                    "{}",
-                    tr!(
-                        "Entries:  {} (names are not encrypted in ZIP)",
-                        "Записей:  {} (имена в ZIP не шифруются)",
-                        i.entries.len()
-                    )
-                );
+                println!("{}", tr!("Entries:  {}", "Записей:  {}", i.entries.len()));
                 for n in &i.entries {
                     println!("  {n}");
                 }

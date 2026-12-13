@@ -2,8 +2,10 @@
 // Автор: PsyGioX | GitHub.com/PsyGioX
 // SPDX-License-Identifier: MIT
 using System.Collections.ObjectModel;
+using System.Numerics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -17,6 +19,7 @@ public sealed partial class MainWindow : Window
     public ObservableCollection<string> PackItems { get; } = new();
     public ObservableCollection<string> ArchiveEntries { get; } = new();
 
+    private bool _ready;
     private ArchiveInfo? _info;
     private string _page = "pack";
 
@@ -32,7 +35,11 @@ public sealed partial class MainWindow : Window
         ApplyTheme();
         SystemBackdrop = new MicaBackdrop();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1040, 820));
-            }
+        WireCards(Root);
+        _ready = true;
+        ApplyFormat();
+        AnimatePage(PackPage);
+    }
 
     // ---------- language and theme ----------
 
@@ -49,6 +56,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is ZLockException or DllNotFoundException) { _info = null; InfoText.Text = ""; }
         ShowInfo();
+        ApplyFormat();
         try { VersionText.Text = L.T("Version {0}", Core.Version) + " · GitHub.com/PsyGioX"; }
         catch (DllNotFoundException) { Show(InfoBarSeverity.Error, L.T("Error"), L.T("zlock_core.dll was not found next to the program.")); }
     }
@@ -91,7 +99,7 @@ public sealed partial class MainWindow : Window
                         (_info.PqId is null ? "" : $"\n{L.T("Recipient key ID")}: {_info.PqId}") +
                         "\n" + (_info.Hidden
                             ? L.T("File names, sizes and file count are hidden; the list appears only after extraction.")
-                            : L.T("File names inside the ZIP are not encrypted."));
+                            : L.T("File names are not encrypted."));
     }
 
     // ---------- навигация / состояние ----------
@@ -106,11 +114,87 @@ public sealed partial class MainWindow : Window
         SettingsPage.Visibility = _page == "settings" ? Visibility.Visible : Visibility.Collapsed;
         AboutPage.Visibility = _page == "about" ? Visibility.Visible : Visibility.Collapsed;
 
+        AnimatePage(_page switch { "open" => OpenPage, "keys" => KeysPage, "settings" => SettingsPage, "about" => AboutPage, _ => PackPage });
+
         // Уходя со вкладки, очищаем её поля (пароли, пути, списки) и закрываем сообщение о статусе.
         if (previous != _page)
         {
             ResetPage(previous);
             Status.IsOpen = false;
+        }
+    }
+
+    // ---------- анимации ----------
+
+    private static bool AnimationsOn()
+    {
+        try { return new Windows.UI.ViewManagement.UISettings().AnimationsEnabled; }
+        catch (Exception) { return true; }
+    }
+
+    /// Плавное появление вкладки: карточки по очереди выезжают снизу с затуханием.
+    private void AnimatePage(FrameworkElement? page)
+    {
+        if (page is not ScrollViewer { Content: Panel panel } || !AnimationsOn()) return;
+        var sb = new Storyboard();
+        var index = 0;
+        foreach (var child in panel.Children.OfType<FrameworkElement>())
+        {
+            var delay = TimeSpan.FromMilliseconds(Math.Min(index, 8) * 45);
+            index++;
+            var move = new CompositeTransform { TranslateY = 18 };
+            child.RenderTransform = move;
+            child.Opacity = 0;
+
+            var fade = new DoubleAnimation
+            {
+                From = 0, To = 1, BeginTime = delay, Duration = TimeSpan.FromMilliseconds(260),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            };
+            Storyboard.SetTarget(fade, child);
+            Storyboard.SetTargetProperty(fade, "Opacity");
+
+            var slide = new DoubleAnimation
+            {
+                From = 18, To = 0, BeginTime = delay, Duration = TimeSpan.FromMilliseconds(380),
+                EasingFunction = new QuinticEase { EasingMode = EasingMode.EaseOut },
+            };
+            Storyboard.SetTarget(slide, move);
+            Storyboard.SetTargetProperty(slide, "TranslateY");
+
+            sb.Children.Add(fade);
+            sb.Children.Add(slide);
+        }
+        sb.Completed += (_, _) =>
+        {
+            // вернуть элементы в исходное состояние, чтобы анимация не держала их
+            foreach (var child in panel.Children.OfType<FrameworkElement>())
+            {
+                child.Opacity = 1;
+                child.RenderTransform = null;
+            }
+        };
+        sb.Begin();
+    }
+
+    /// Карточки слегка приподнимаются под курсором.
+    private void WireCards(object? node)
+    {
+        switch (node)
+        {
+            case NavigationView n: WireCards(n.Content); break;
+            case ScrollViewer sv: WireCards(sv.Content); break;
+            case Panel p:
+                foreach (var child in p.Children) WireCards(child);
+                break;
+            case Border b:
+                if (ReferenceEquals(b.Style, Application.Current.Resources["CardStyle"]))
+                {
+                    b.PointerEntered += (_, _) => b.Translation = new Vector3(0, -2, 0);
+                    b.PointerExited += (_, _) => b.Translation = Vector3.Zero;
+                }
+                WireCards(b.Child);
+                break;
         }
     }
 
@@ -130,6 +214,8 @@ public sealed partial class MainWindow : Window
     private void ResetPack()
     {
         PackItems.Clear();
+        FormatBox.SelectedIndex = 0;
+        ShaCheck.IsChecked = false;
         PwSwitch.IsOn = PhSwitch.IsOn = HwSwitch.IsOn = PqSwitch.IsOn = false;
         Pw.Password = Pw2.Password = Phrase.Password = "";
         ForHwid.Text = PubPath.Text = OutPath.Text = "";
@@ -141,7 +227,8 @@ public sealed partial class MainWindow : Window
         _info = null;
         ArchiveEntries.Clear();
         InfoText.Text = "";
-        ArcPath.Text = DestPath.Text = KeyPath.Text = "";
+        ArcPath.Text = DestPath.Text = KeyPath.Text = ShaValue.Text = "";
+        VerifySha.IsChecked = false;
         OpPw.Password = OpPhrase.Password = OpKeyPw.Password = "";
         ApplyRequirements(null);
     }
@@ -151,6 +238,48 @@ public sealed partial class MainWindow : Window
         KeyPrefix.Text = "";
         KeyPw1.Password = KeyPw2.Password = "";
         KeyOverwrite.IsChecked = false;
+    }
+
+    private string CurrentFormat => (FormatBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "zlock";
+
+    private void Format_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_ready) ApplyFormat();
+    }
+
+    /// Фактор-переключатели доступны только тем форматам, которые их поддерживают.
+    private void ApplyFormat()
+    {
+        if (!_ready) return;
+        var fmt = CurrentFormat;
+        var zlock = fmt == "zlock";
+        PhSwitch.IsEnabled = HwSwitch.IsEnabled = PqSwitch.IsEnabled = zlock;
+        if (!zlock) PhSwitch.IsOn = HwSwitch.IsOn = PqSwitch.IsOn = false;
+        PwSwitch.IsEnabled = fmt != "tar.gz";
+        if (fmt == "tar.gz") PwSwitch.IsOn = false;
+        else if (!zlock) PwSwitch.IsOn = true;
+        FactorsCard.Opacity = fmt == "tar.gz" ? 0.5 : 1;
+        FormatNote.Text = fmt switch
+        {
+            "zip" => L.T("Standard ZIP with AES-256. File names stay visible; any modern archiver can open it."),
+            "7z" => L.T("7z with AES-256: contents and file names are encrypted. Needs 7-Zip or similar to open outside ZLock."),
+            "tar.gz" => L.T("tar.gz is not encrypted: anyone can read it. Use it only for packing without secrets."),
+            _ => L.T("ZLOCK: file names, sizes and file count are hidden; password, phrase, hardware and post-quantum key can be combined."),
+        };
+    }
+
+    private string SaveExt => CurrentFormat switch { "zip" => ".zip", "7z" => ".7z", "tar.gz" => ".gz", _ => ".zlock" };
+
+    private void VerifySha_Changed(object sender, RoutedEventArgs e)
+    {
+        var on = VerifySha.IsChecked == true;
+        ShaValue.IsEnabled = BrowseShaBtn.IsEnabled = on;
+    }
+
+    private async void BrowseSha_Click(object sender, RoutedEventArgs e)
+    {
+        var path = await PickOpenFileAsync(".sha256", ".txt");
+        if (path is not null) ShaValue.Text = path;
     }
 
     private void ClearPack_Click(object sender, RoutedEventArgs e) { ResetPack(); Status.IsOpen = false; }
@@ -289,7 +418,7 @@ public sealed partial class MainWindow : Window
 
     private async void BrowseOut_Click(object sender, RoutedEventArgs e)
     {
-        var (path, existed) = await PickSavePathAsync(L.T("zlock archive"), ".zlock", "archive");
+        var (path, existed) = await PickSavePathAsync(L.T("Archive"), SaveExt, "archive");
         if (path is null) return;
         OutPath.Text = path;
         if (existed) Overwrite.IsChecked = true;
@@ -299,7 +428,8 @@ public sealed partial class MainWindow : Window
     {
         if (PackItems.Count == 0) { Show(InfoBarSeverity.Warning, L.T("No files"), L.T("Add files or folders.")); return; }
         if (string.IsNullOrWhiteSpace(OutPath.Text)) { Show(InfoBarSeverity.Warning, L.T("No path selected"), L.T("Choose where to save the archive.")); return; }
-        if (!(PwSwitch.IsOn || PhSwitch.IsOn || HwSwitch.IsOn || PqSwitch.IsOn))
+        var format = CurrentFormat;
+        if (format != "tar.gz" && !(PwSwitch.IsOn || PhSwitch.IsOn || HwSwitch.IsOn || PqSwitch.IsOn))
         { Show(InfoBarSeverity.Warning, L.T("No protection"), L.T("Turn on at least one factor.")); return; }
         if (PwSwitch.IsOn && Pw.Password != Pw2.Password) { Show(InfoBarSeverity.Warning, L.T("Passwords do not match"), L.T("Type the same password again.")); return; }
         if (PqSwitch.IsOn && string.IsNullOrWhiteSpace(PubPath.Text)) { Show(InfoBarSeverity.Warning, L.T("No key"), L.T("Choose the recipient's public key (.pub).")); return; }
@@ -310,6 +440,8 @@ public sealed partial class MainWindow : Window
         if (PwSwitch.IsOn) flags |= Core.FlagPassword;
         if (HwSwitch.IsOn && AllowWeak.IsChecked == true) flags |= Core.FlagAllowWeak;
         if (Overwrite.IsChecked == true) flags |= Core.FlagForce;
+        var sha = ShaCheck.IsChecked == true;
+        if (sha) flags |= Core.FlagSha256;
 
         var inputs = PackItems.ToList();
         var output = OutPath.Text.Trim();
@@ -320,7 +452,12 @@ public sealed partial class MainWindow : Window
 
         await RunAsync(
             // ядро всегда создаёт файл с расширением .zlock и возвращает итоговый путь
-            () => L.T("Archive created: {0}", Core.Pack(inputs, output, flags, forHwid, phrase, password, pub)),
+            () =>
+            {
+                var created = Core.Pack(inputs, output, flags, forHwid, phrase, password, pub, format);
+                var text = L.T("Archive created: {0}", created);
+                return sha ? text + "\n" + L.T("SHA-256 file: {0}", created + ".sha256") : text;
+            },
             L.T("Done"),
             _ => { Pw.Password = Pw2.Password = Phrase.Password = ""; });
     }
@@ -338,7 +475,7 @@ public sealed partial class MainWindow : Window
 
     private async void BrowseArchive_Click(object sender, RoutedEventArgs e)
     {
-        var path = await PickOpenFileAsync(".zlock", ".zip");
+        var path = await PickOpenFileAsync(".zlock", ".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst");
         if (path is null) return;
         ArcPath.Text = path;
         await LoadInfoAsync();
@@ -373,6 +510,8 @@ public sealed partial class MainWindow : Window
 
     private void ApplyRequirements(ArchiveInfo? i)
     {
+        // ZLOCK3: имён файлов до распаковки нет — список состава (предпросмотр) скрываем целиком
+        EntriesList.Visibility = i?.Hidden == true ? Visibility.Collapsed : Visibility.Visible;
         HwNote.Visibility = i?.NeedsHardware == true ? Visibility.Visible : Visibility.Collapsed;
         OpPw.IsEnabled = i?.NeedsPassword == true;
         OpPhrase.IsEnabled = i?.NeedsPhrase == true;
@@ -407,9 +546,11 @@ public sealed partial class MainWindow : Window
         var password = info.NeedsPassword ? OpPw.Password : null;
         var key = info.NeedsKey ? KeyPath.Text : null;
         var keyPw = info.NeedsKey ? OpKeyPw.Password : null;
+        var verify = VerifySha.IsChecked == true;
+        var expected = ShaValue.Text.Trim();
 
         await RunAsync(
-            () => { Core.Unpack(archive, dest, phrase, password, key, keyPw); return L.T("Archive verified and extracted to {0}", dest); },
+            () => { Core.Unpack(archive, dest, phrase, password, key, keyPw, verify, expected); return (verify ? L.T("SHA-256 matches. ") : "") + L.T("Archive verified and extracted to {0}", dest); },
             L.T("Done"),
             _ => { OpPw.Password = OpPhrase.Password = OpKeyPw.Password = ""; });
     }

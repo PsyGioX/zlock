@@ -10,6 +10,8 @@ Workflow `.github/workflows/release.yml` собирает:
 | `zlock-cli-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` | CLI для Linux |
 | `SHA256SUMS` | контрольные суммы всех архивов |
 
+Текст релиза берётся из `CHANGELOG.md`: раздел `## X.Y.Z` текущей версии подставляется в описание автоматически
+(нет раздела — релиз не запустится), затем идут таблица файлов, SHA-256 и автоматический список изменений GitHub.
 В описание релиза автоматически попадает таблица SHA-256, а к архивам создаётся подписанная
 аттестация происхождения (`gh attestation verify`).
 
@@ -19,26 +21,26 @@ Workflow `.github/workflows/release.yml` собирает:
 # 1. поднять версию в ЧЕТЫРЁХ местах: Cargo.toml, launcher/Cargo.toml, gui/ZLock.App/ZLock.App.csproj (<Version>), CHANGELOG.md
 #    (Cargo.lock и launcher/Cargo.lock обновятся при сборке — закоммитьте и их)
 # 2. закоммитить и отправить
-git commit -am "Release 0.3.2" && git push
+git commit -am "Release 0.3.3" && git push
 # 3. поставить тег и отправить его
-git tag v0.3.2 && git push origin v0.3.2
+git tag v0.3.3 && git push origin v0.3.3
 ```
 
 ## Способ B — кнопкой (тег создастся сам)
 
-**Actions → Release → Run workflow → version = `0.3.2`.** Тег `v0.3.2` будет создан на выбранной ветке
+**Actions → Release → Run workflow → version = `0.3.3`.** Тег `v0.3.3` будет создан на выбранной ветке
 после успешной сборки. Если тег уже существует, workflow остановится с ошибкой.
 
 ## Проверки перед сборкой
 
 Job `prepare` останавливает релиз, если формат тега не `vX.Y.Z[-suffix]` или версия в теге
-не совпадает с `Cargo.toml`, `launcher/Cargo.toml` и `ZLock.App.csproj`. Теги с суффиксом (`v0.4.0-rc.1`) публикуются как pre-release.
+не совпадает с `Cargo.toml`, `launcher/Cargo.toml` и `ZLock.App.csproj`, либо в `CHANGELOG.md` нет раздела этой версии. Теги с суффиксом (`v0.4.0-rc.1`) публикуются как pre-release.
 
 ## Для пользователей: проверка скачанного
 
 ```bash
 sha256sum -c SHA256SUMS
-gh attestation verify zlock-gui-v0.3.2-win-x64.zip --repo PsyGioX/zlock
+gh attestation verify zlock-gui-v0.3.3-win-x64.zip --repo PsyGioX/zlock
 ```
 
 ## Если что-то пошло не так

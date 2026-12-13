@@ -27,6 +27,7 @@ use zip::result::ZipError;
 use zip::write::FileOptions;
 use zip::{AesMode, CompressionMethod, ZipArchive, ZipWriter};
 
+use crate::formats::{self, Foreign, Format};
 use crate::kdf::{self, Factors, KdfParams, Secrets};
 use crate::pq;
 
@@ -53,28 +54,37 @@ fn ext_is(p: &Path, want: &str) -> bool {
 /// Путь создаваемого архива с расширением `.zlock`:
 /// `a.zlock` остаётся, `a.zip` → `a.zlock`, всё остальное получает `.zlock` в конец.
 pub fn archive_path(p: &Path) -> PathBuf {
-    if ext_is(p, EXT) {
-        p.to_path_buf()
-    } else if ext_is(p, "zip") {
-        p.with_extension(EXT)
-    } else {
-        let mut s = p.as_os_str().to_owned();
-        s.push(format!(".{EXT}"));
-        PathBuf::from(s)
-    }
+    formats::output_path(Format::Zlock, p)
 }
 
 /// Что за файл: архив zlock (по заголовку) или обычный ZIP.
 #[derive(Debug)]
 pub enum Kind {
     Zlock(Header),
-    Plain { encrypted: bool },
+    Plain {
+        encrypted: bool,
+    },
+    /// 7z, RAR, tar(.gz/.bz2/.xz/.zst): не zlock, распознаются по сигнатуре.
+    Foreign {
+        format: Foreign,
+        encrypted: bool,
+    },
 }
 
 /// Определяет тип архива по комментарию ZIP, а не по расширению.
 /// Файл `.zlock` без заголовка zlock отвергается: иначе подмена архива обычным ZIP
 /// (понижение защиты) прошла бы молча.
 pub fn detect(archive: &Path) -> Result<Kind> {
+    if let Some(format) = formats::sniff(archive)? {
+        if ext_is(archive, EXT) {
+            bail!(tr!(
+                "not a zlock archive (the .{EXT} file has no zlock header)",
+                "это не архив zlock (у файла .{EXT} нет заголовка zlock)"
+            ));
+        }
+        let encrypted = formats::inspect(archive, format)?.encrypted;
+        return Ok(Kind::Foreign { format, encrypted });
+    }
     let mut za = ZipArchive::new(File::open(archive)?)?;
     if za.comment().starts_with(b"ZLOCK") {
         let c = std::str::from_utf8(za.comment()).context(tr!("not a zlock archive", "это не архив zlock"))?;
@@ -181,9 +191,13 @@ pub struct PackOpts {
     pub for_hwid: Option<String>,
     pub allow_weak: bool,
     pub force: bool,
+    /// Формат архива (по умолчанию zlock).
+    pub format: Format,
+    /// Создать рядом файл `<архив>.sha256` с контрольной суммой.
+    pub sha256: bool,
 }
 
-fn copy_hash<R: Read, W: Write>(r: &mut R, w: &mut W) -> io::Result<(u64, String)> {
+pub(crate) fn copy_hash<R: Read, W: Write>(r: &mut R, w: &mut W) -> io::Result<(u64, String)> {
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     let mut n = 0u64;
@@ -199,7 +213,7 @@ fn copy_hash<R: Read, W: Write>(r: &mut R, w: &mut W) -> io::Result<(u64, String
     Ok((n, hex::encode(h.finalize())))
 }
 
-fn collect(inputs: &[PathBuf], skip: &[PathBuf]) -> Result<Vec<(PathBuf, String)>> {
+pub(crate) fn collect(inputs: &[PathBuf], skip: &[PathBuf]) -> Result<Vec<(PathBuf, String)>> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for input in inputs {
@@ -249,8 +263,62 @@ fn collect(inputs: &[PathBuf], skip: &[PathBuf]) -> Result<Vec<(PathBuf, String)
 
 /// Создаёт архив и возвращает его итоговый путь (с расширением `.zlock`).
 pub fn pack(o: PackOpts) -> Result<PathBuf> {
+    let output = formats::output_path(o.format, &o.output);
+    if output.exists() && !o.force {
+        bail!(tr!(
+            "{} already exists (allow overwriting)",
+            "{} уже существует (разрешите перезапись)",
+            output.display()
+        ));
+    }
+    if o.format == Format::Zlock {
+        pack_zlock(&o, &output)?;
+    } else {
+        pack_other(&o, &output)?;
+    }
+    if o.sha256 {
+        formats::write_sidecar(&output)?;
+    }
+    Ok(output)
+}
+
+/// ZIP / 7z / tar.gz: только пароль (или без шифрования для tar.gz).
+fn pack_other(o: &PackOpts, output: &Path) -> Result<()> {
     let f = o.factors;
-    let output = archive_path(&o.output);
+    if f.hw || f.phrase || f.pq || o.recipient.is_some() || o.for_hwid.is_some() {
+        bail!(tr!(
+            "this format supports only a password; phrase, hardware and recipient key need the zlock format",
+            "этот формат поддерживает только пароль; фраза, привязка к железу и ключ получателя доступны в формате zlock"
+        ));
+    }
+    let password = if o.format.encrypts() {
+        let p = o
+            .password
+            .as_ref()
+            .filter(|_| f.password)
+            .context(tr!("the password is missing", "не задан пароль"))?;
+        if p.chars().count() < 8 {
+            bail!(tr!(
+                "the password must be at least 8 characters",
+                "пароль должен быть не короче 8 символов"
+            ));
+        }
+        Some(p.as_str())
+    } else {
+        if f.password {
+            bail!(tr!(
+                "tar.gz cannot be encrypted: choose zip, 7z or zlock for a password",
+                "tar.gz нельзя зашифровать: для пароля выберите zip, 7z или zlock"
+            ));
+        }
+        None
+    };
+    formats::pack_standard(o.format, &o.inputs, output, password)
+}
+
+fn pack_zlock(o: &PackOpts, output: &Path) -> Result<()> {
+    let f = o.factors;
+    let output = output.to_path_buf();
     if !f.any() {
         bail!(tr!(
             "choose a factor: password, phrase, hardware or recipient key",
@@ -265,13 +333,6 @@ pub fn pack(o: PackOpts) -> Result<PathBuf> {
     }
     if f.hw && !(f.phrase || f.password || f.pq) && !o.allow_weak {
         bail!(tr!("hardware binding alone is weak: any local user can read the HWID. Add a password, phrase or recipient key (or explicitly allow weak protection)", "одиночная привязка к железу — слабая защита: HWID доступен любому локальному пользователю. Добавьте пароль, фразу или ключ получателя (либо явно разрешите слабую защиту)"));
-    }
-    if output.exists() && !o.force {
-        bail!(tr!(
-            "{} already exists (allow overwriting)",
-            "{} уже существует (разрешите перезапись)",
-            output.display()
-        ));
     }
     let recipient = o
         .recipient
@@ -289,8 +350,7 @@ pub fn pack(o: PackOpts) -> Result<PathBuf> {
         o.phrase.as_ref().map(|s| s.as_str()),
         o.password.as_ref().map(|s| s.as_str()),
     )?;
-    pack_with(&o.inputs, &output, f, secrets, recipient.as_ref())?;
-    Ok(output)
+    pack_with(&o.inputs, &output, f, secrets, recipient.as_ref())
 }
 
 /// Пишет во временный файл и атомарно переименовывает: при ошибке не остаётся полуархива.
@@ -642,7 +702,7 @@ fn read_manifest(za: &mut ZipArchive<File>, key: &str) -> Result<Manifest> {
 }
 
 /// Безопасный относительный путь: никаких абсолютных путей, `..`, `\`, `:` (ADS/диски Windows).
-fn safe_rel(name: &str) -> Result<PathBuf> {
+pub(crate) fn safe_rel(name: &str) -> Result<PathBuf> {
     let mut p = PathBuf::new();
     for part in name.split('/') {
         if part.is_empty() || part == "." || part == ".." || part.contains(['\\', ':', '\0']) {
@@ -662,7 +722,7 @@ fn safe_rel(name: &str) -> Result<PathBuf> {
     Ok(p)
 }
 
-fn ensure_no_symlinks(root: &Path, target: &Path) -> Result<()> {
+pub(crate) fn ensure_no_symlinks(root: &Path, target: &Path) -> Result<()> {
     let mut cur = target.parent();
     while let Some(p) = cur {
         if p == root {
@@ -715,10 +775,21 @@ pub struct Credentials {
     pub password: Option<Zeroizing<String>>,
     pub key_path: Option<PathBuf>,
     pub key_password: Option<Zeroizing<String>>,
+    /// Сверить SHA-256 архива до распаковки: хеш, путь к `.sha256` или пустая строка — файл рядом с архивом.
+    /// `None` — не проверять (по умолчанию).
+    pub sha256: Option<String>,
 }
 
 pub fn unpack_with_credentials(archive: &Path, dest: &Path, c: Credentials) -> Result<()> {
-    if let Kind::Plain { encrypted } = detect(archive)? {
+    // По желанию пользователя: сверка SHA-256 архива ДО любого разбора и записи.
+    if let Some(expected) = &c.sha256 {
+        formats::verify_sha256(archive, Some(expected))?;
+    }
+    let kind = detect(archive)?;
+    if let Kind::Foreign { format, .. } = &kind {
+        return formats::unpack_foreign(archive, *format, dest, c.password.as_ref().map(|p| p.as_str()));
+    }
+    if let Kind::Plain { encrypted } = kind {
         let pw = c.password.as_ref().map(|p| p.as_bytes());
         if encrypted && pw.is_none() {
             bail!(tr!(
@@ -841,7 +912,7 @@ pub fn unpack_with(archive: &Path, dest: &Path, secrets: impl FnOnce(&Header) ->
 
 /// Безопасный путь для обычного ZIP. Старые утилиты Windows пишут `\` — приводим к `/`;
 /// пустые части и `.` пропускаются, а `..`, абсолютные пути и `:` отвергаются.
-fn plain_rel(name: &str) -> Result<PathBuf> {
+pub(crate) fn plain_rel(name: &str) -> Result<PathBuf> {
     let unsafe_name = || {
         anyhow::anyhow!(tr!(
             "unsafe name in archive: {name:?}",
@@ -1035,6 +1106,27 @@ pub struct Info {
 
 pub fn describe(archive: &Path) -> Result<Info> {
     let kind = detect(archive)?;
+    if let Kind::Foreign { format, encrypted } = kind {
+        let i = formats::inspect(archive, format)?;
+        return Ok(Info {
+            format: tr!(
+                "{} (not created by zlock: {})",
+                "{} (создан не zlock: {})",
+                format.label(),
+                if encrypted {
+                    tr!("password-protected", "защищён паролем")
+                } else {
+                    tr!("not encrypted", "без шифрования")
+                }
+            ),
+            factors: if encrypted { "password".into() } else { String::new() },
+            kdf: String::new(),
+            pq_id: None,
+            entries: i.entries,
+            generic: true,
+            hidden: i.hidden,
+        });
+    }
     let mut za = ZipArchive::new(File::open(archive)?)?;
     let mut entries = Vec::new();
     for i in 0..za.len() {
@@ -1071,6 +1163,7 @@ pub fn describe(archive: &Path) -> Result<Info> {
             entries: if h.version >= 3 { Vec::new() } else { entries },
             generic: false,
         },
+        Kind::Foreign { .. } => unreachable!("handled above"),
         Kind::Plain { encrypted } => Info {
             format: tr!(
                 "ZIP (standard archive, not created by zlock: integrity is checked by CRC only)",
@@ -1209,7 +1302,8 @@ mod tests {
         assert_eq!(f("a.ZIP"), "a.zlock");
         assert_eq!(f("a"), "a.zlock");
         assert_eq!(f("report.pdf"), "report.pdf.zlock");
-        assert_eq!(f("dir/b.tar.gz"), "dir/b.tar.gz.zlock");
+        assert_eq!(f("dir/b.tar.gz"), "dir/b.zlock"); // известное расширение архива заменяется
+        assert_eq!(f("dir/b.7z"), "dir/b.zlock");
     }
 
     #[test]
@@ -1225,6 +1319,8 @@ mod tests {
             for_hwid: None,
             allow_weak: false,
             force: false,
+            format: Format::Zlock,
+            sha256: false,
         })
         .unwrap();
         assert_eq!(made, zip.with_extension("zlock"));
