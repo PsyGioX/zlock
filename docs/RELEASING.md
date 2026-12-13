@@ -21,14 +21,14 @@ Workflow `.github/workflows/release.yml` собирает:
 # 1. поднять версию в ЧЕТЫРЁХ местах: Cargo.toml, launcher/Cargo.toml, gui/ZLock.App/ZLock.App.csproj (<Version>), CHANGELOG.md
 #    (Cargo.lock и launcher/Cargo.lock обновятся при сборке — закоммитьте и их)
 # 2. закоммитить и отправить
-git commit -am "Release 0.3.4" && git push
+git commit -am "Release 0.3.5" && git push
 # 3. поставить тег и отправить его
-git tag v0.3.4 && git push origin v0.3.4
+git tag v0.3.5 && git push origin v0.3.5
 ```
 
 ## Способ B — кнопкой (тег создастся сам)
 
-**Actions → Release → Run workflow → version = `0.3.4`.** Тег `v0.3.4` будет создан на выбранной ветке
+**Actions → Release → Run workflow → version = `0.3.5`.** Тег `v0.3.5` будет создан на выбранной ветке
 после успешной сборки. Если тег уже существует, workflow остановится с ошибкой.
 
 ## Проверки перед сборкой
@@ -40,7 +40,7 @@ Job `prepare` останавливает релиз, если формат те�
 
 ```bash
 sha256sum -c SHA256SUMS
-gh attestation verify zlock-gui-v0.3.4-win-x64.zip --repo PsyGioX/zlock
+gh attestation verify zlock-gui-v0.3.5-win-x64.zip --repo PsyGioX/zlock
 ```
 
 ## Если что-то пошло не так

@@ -2,6 +2,10 @@
 
 Автор: [PsyGioX](https://github.com/PsyGioX)
 
+## 0.3.5
+
+- **GUI:** вместо метапакета `Microsoft.WindowsAppSDK` подключён только `Microsoft.WindowsAppSDK.WinUI`: в сборку не попадают неиспользуемые компоненты ИИ, поиска и виджетов — меньше размер и быстрее первый запуск.
+
 ## 0.3.4
 
 - **GUI:** исправлена ошибка `UnauthorizedAccessException` при запуске и переключении вкладок (конфликт анимации `RenderTransform` с `OpacityTransition`).

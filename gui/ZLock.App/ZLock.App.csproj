@@ -23,7 +23,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <Version>0.3.4</Version>
+    <Version>0.3.5</Version>
     <Authors>PsyGioX</Authors>
     <Company>PsyGioX</Company>
     <Product>ZLock Vault</Product>
@@ -38,7 +38,7 @@
   <ItemGroup>
     <!-- Версии проверьте и обновите до актуальных (Dependabot настроен на nuget) -->
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
   </ItemGroup>
 
   <ItemGroup>
