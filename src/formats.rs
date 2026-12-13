@@ -892,7 +892,7 @@ mod tests {
 
     #[test]
     fn output_paths_follow_the_format() {
-        let f = |fmt, s: &str| output_path(fmt, Path::new(s)).to_string_lossy().into_owned();
+        let f = |fmt, s: &str| output_path(fmt, Path::new(s)).to_string_lossy().replace('\\', "/");
         assert_eq!(f(Format::Zip, "a"), "a.zip");
         assert_eq!(f(Format::Zip, "a.zlock"), "a.zip");
         assert_eq!(f(Format::SevenZ, "a.ZIP"), "a.7z");

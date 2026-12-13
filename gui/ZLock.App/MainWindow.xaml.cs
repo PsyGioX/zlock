@@ -190,6 +190,8 @@ public sealed partial class MainWindow : Window
             case Border b:
                 if (ReferenceEquals(b.Style, Application.Current.Resources["CardStyle"]))
                 {
+                    b.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(200) };
+                    b.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(200) };
                     b.PointerEntered += (_, _) => b.Translation = new Vector3(0, -2, 0);
                     b.PointerExited += (_, _) => b.Translation = Vector3.Zero;
                 }

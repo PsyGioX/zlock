@@ -15,12 +15,6 @@
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="8" />
                 <Setter Property="Padding" Value="16" />
-                <Setter Property="TranslationTransition">
-                    <Setter.Value><Vector3Transition Duration="0:0:0.2" /></Setter.Value>
-                </Setter>
-                <Setter Property="OpacityTransition">
-                    <Setter.Value><ScalarTransition Duration="0:0:0.2" /></Setter.Value>
-                </Setter>
             </Style>
         </ResourceDictionary>
     </Application.Resources>

@@ -1295,7 +1295,7 @@ mod tests {
 
     #[test]
     fn extension_is_normalised() {
-        let f = |s: &str| archive_path(Path::new(s)).to_string_lossy().into_owned();
+        let f = |s: &str| archive_path(Path::new(s)).to_string_lossy().replace('\\', "/");
         assert_eq!(f("a.zlock"), "a.zlock");
         assert_eq!(f("a.ZLOCK"), "a.ZLOCK");
         assert_eq!(f("a.zip"), "a.zlock");
