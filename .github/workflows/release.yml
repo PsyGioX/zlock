@@ -1,8 +1,8 @@
 # zlock release — GitHub.com/PsyGioX
 #
 # Как выпустить релиз (подробнее: docs/RELEASING.md):
-#   A) git tag v0.3.5 && git push origin v0.3.5      → релиз собирается автоматически
-#   B) Actions → Release → Run workflow → version=0.3.5 → тег создаётся автоматически
+#   A) git tag v0.3.6 && git push origin v0.3.6      → релиз собирается автоматически
+#   B) Actions → Release → Run workflow → version=0.3.6 → тег создаётся автоматически
 #
 # Результат: GitHub Release с CLI (Linux, Windows), GUI (Windows, WinUI 3),
 # файлом SHA256SUMS, таблицей SHA-256 в описании и подписанной аттестацией сборки.
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Версия без «v» (совпадает с Cargo.toml и ZLock.App.csproj), например 0.3.5"
+        description: "Версия без «v» (совпадает с Cargo.toml и ZLock.App.csproj), например 0.3.6"
         required: true
         type: string
 
