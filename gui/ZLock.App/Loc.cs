@@ -193,6 +193,9 @@ internal static class Loc
                 Capture(n.PaneHeader, texts);
                 Capture(n.Content, texts);
                 break;
+            case SelectorBar sb:
+                foreach (var item in sb.Items) Text(item.Text, v => item.Text = v);
+                break;
             case Panel p:
                 foreach (var child in p.Children) Capture(child, texts);
                 break;

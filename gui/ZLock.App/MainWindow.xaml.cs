@@ -2,7 +2,6 @@
 // Автор: PsyGioX | GitHub.com/PsyGioX
 // SPDX-License-Identifier: MIT
 using System.Collections.ObjectModel;
-using System.Numerics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -35,11 +34,9 @@ public sealed partial class MainWindow : Window
         ApplyTheme();
         SystemBackdrop = new MicaBackdrop();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1040, 820));
-        // оформление не должно мешать запуску: любая ошибка здесь только пишется в crash.log
-        try { WireCards(Root); } catch (Exception ex) { Crash.Log(ex); }
+        foreach (var sv in Pages.Children.OfType<ScrollViewer>()) sv.SizeChanged += Page_SizeChanged;
         _ready = true;
         try { ApplyFormat(); } catch (Exception ex) { Crash.Log(ex); }
-        try { AnimatePage(PackPage); } catch (Exception ex) { Crash.Log(ex); }
     }
 
     // ---------- language and theme ----------
@@ -105,10 +102,11 @@ public sealed partial class MainWindow : Window
 
     // ---------- навигация / состояние ----------
 
-    private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    private void Nav_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
+        if (!_ready) return; // событие приходит ещё во время InitializeComponent
         var previous = _page;
-        _page = (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "pack";
+        _page = (sender.SelectedItem as SelectorBarItem)?.Tag as string ?? "pack";
         PackPage.Visibility = _page == "pack" ? Visibility.Visible : Visibility.Collapsed;
         OpenPage.Visibility = _page == "open" ? Visibility.Visible : Visibility.Collapsed;
         KeysPage.Visibility = _page == "keys" ? Visibility.Visible : Visibility.Collapsed;
@@ -134,72 +132,31 @@ public sealed partial class MainWindow : Window
         catch (Exception) { return true; }
     }
 
-    /// Плавное появление вкладки: карточки по очереди выезжают снизу с затуханием.
+    /// Короткое мягкое появление вкладки (только прозрачность: без сдвигов и мерцания).
     private void AnimatePage(FrameworkElement? page)
     {
-        if (page is not ScrollViewer { Content: Panel panel } || !AnimationsOn()) return;
-        var sb = new Storyboard();
-        var index = 0;
-        foreach (var child in panel.Children.OfType<FrameworkElement>())
+        if (page is null || !AnimationsOn()) return;
+        page.Opacity = 0;
+        var fade = new DoubleAnimation
         {
-            var delay = TimeSpan.FromMilliseconds(Math.Min(index, 8) * 45);
-            index++;
-            var move = new CompositeTransform { TranslateY = 18 };
-            child.RenderTransform = move;
-            child.Opacity = 0;
-
-            var fade = new DoubleAnimation
-            {
-                From = 0, To = 1, BeginTime = delay, Duration = TimeSpan.FromMilliseconds(260),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-            };
-            Storyboard.SetTarget(fade, child);
-            Storyboard.SetTargetProperty(fade, "Opacity");
-
-            var slide = new DoubleAnimation
-            {
-                From = 18, To = 0, BeginTime = delay, Duration = TimeSpan.FromMilliseconds(380),
-                EasingFunction = new QuinticEase { EasingMode = EasingMode.EaseOut },
-            };
-            Storyboard.SetTarget(slide, move);
-            Storyboard.SetTargetProperty(slide, "TranslateY");
-
-            sb.Children.Add(fade);
-            sb.Children.Add(slide);
-        }
-        sb.Completed += (_, _) =>
-        {
-            // вернуть элементы в исходное состояние, чтобы анимация не держала их
-            foreach (var child in panel.Children.OfType<FrameworkElement>())
-            {
-                child.Opacity = 1;
-                child.RenderTransform = null;
-            }
+            From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(160),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
         };
+        Storyboard.SetTarget(fade, page);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+        var sb = new Storyboard();
+        sb.Children.Add(fade);
+        sb.Completed += (_, _) => page.Opacity = 1;
         sb.Begin();
     }
 
-    /// Карточки слегка приподнимаются под курсором.
-    private void WireCards(object? node)
+    /// Содержимое вкладки занимает ширину окна (но не больше 900) и остаётся по центру; на узком окне поля уменьшаются.
+    private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        switch (node)
-        {
-            case NavigationView n: WireCards(n.Content); break;
-            case ScrollViewer sv: WireCards(sv.Content); break;
-            case Panel p:
-                foreach (var child in p.Children) WireCards(child);
-                break;
-            case Border b:
-                if (ReferenceEquals(b.Style, Application.Current.Resources["CardStyle"]))
-                {
-                    b.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(200) };
-                    b.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(200) };
-                    b.PointerEntered += (_, _) => b.Translation = new Vector3(0, -2, 0);
-                    b.PointerExited += (_, _) => b.Translation = Vector3.Zero;
-                }
-                WireCards(b.Child);
-                break;
-        }
+        if (sender is not ScrollViewer { Content: FrameworkElement content }) return;
+        var gutter = e.NewSize.Width < 640 ? 12 : 28;
+        var width = Math.Clamp(e.NewSize.Width - 2 * gutter - 16, 280, 900); // 16 — полоса прокрутки
+        if (Math.Abs(content.Width - width) > 0.5) content.Width = width;
     }
 
     // ---------- очистка полей ----------
@@ -301,8 +258,9 @@ public sealed partial class MainWindow : Window
     private void SetBusy(bool busy)
     {
         Busy.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-        // Grid — не Control и IsEnabled не имеет; отключённый NavigationView отключает и всё содержимое.
+        // Grid не имеет IsEnabled — отключаем вкладки по отдельности.
         Nav.IsEnabled = !busy;
+        foreach (var sv in Pages.Children.OfType<ScrollViewer>()) sv.IsEnabled = !busy;
         if (busy) Status.IsOpen = false;
     }
 

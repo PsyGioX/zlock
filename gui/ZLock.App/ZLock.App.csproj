@@ -16,10 +16,14 @@
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
+    <!-- Быстрый старт: заранее скомпилированный код (ReadyToRun) вместо JIT при каждом запуске, без загрузки ICU -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredPGO>false</TieredPGO>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <Version>0.3.3</Version>
+    <Version>0.3.4</Version>
     <Authors>PsyGioX</Authors>
     <Company>PsyGioX</Company>
     <Product>ZLock Vault</Product>

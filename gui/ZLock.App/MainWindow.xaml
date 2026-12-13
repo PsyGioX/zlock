@@ -10,48 +10,55 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <NavigationView x:Name="Nav" Grid.Row="0" PaneDisplayMode="Top"
-                        IsBackButtonVisible="Collapsed" IsSettingsVisible="False"
-                        SelectionChanged="Nav_SelectionChanged">
-            <NavigationView.PaneHeader>
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="8,0,16,0">
-                    <Image Source="ms-appx:///Assets/icon.png" Width="28" Height="28" />
+        <Grid Grid.Row="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Padding="16,8,16,0" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Image Source="ms-appx:///Assets/icon.png" Width="24" Height="24" />
                     <TextBlock Text="ZLock Vault" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </StackPanel>
-            </NavigationView.PaneHeader>
-            <NavigationView.MenuItems>
-                <NavigationViewItem Content="Create" Tag="pack" IsSelected="True">
-                    <NavigationViewItem.Icon><SymbolIcon Symbol="Add" /></NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="Open" Tag="open">
-                    <NavigationViewItem.Icon><SymbolIcon Symbol="OpenFile" /></NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="Keys" Tag="keys">
-                    <NavigationViewItem.Icon><SymbolIcon Symbol="Permissions" /></NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="Settings" Tag="settings">
-                    <NavigationViewItem.Icon><SymbolIcon Symbol="Setting" /></NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="About" Tag="about">
-                    <NavigationViewItem.Icon><SymbolIcon Symbol="Help" /></NavigationViewItem.Icon>
-                </NavigationViewItem>
-            </NavigationView.MenuItems>
+                <SelectorBar x:Name="Nav" Grid.Column="1" SelectionChanged="Nav_SelectionChanged">
+                    <SelectorBarItem Text="Create" Tag="pack" IsSelected="True">
+                        <SelectorBarItem.Icon><SymbolIcon Symbol="Add" /></SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem Text="Open" Tag="open">
+                        <SelectorBarItem.Icon><SymbolIcon Symbol="OpenFile" /></SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem Text="Keys" Tag="keys">
+                        <SelectorBarItem.Icon><SymbolIcon Symbol="Permissions" /></SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem Text="Settings" Tag="settings">
+                        <SelectorBarItem.Icon><SymbolIcon Symbol="Setting" /></SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem Text="About" Tag="about">
+                        <SelectorBarItem.Icon><SymbolIcon Symbol="Help" /></SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                </SelectorBar>
+            </Grid>
 
-            <Grid x:Name="Pages">
+            <Grid x:Name="Pages" Grid.Row="1">
                 <!-- ============ СОЗДАТЬ ============ -->
                 <ScrollViewer x:Name="PackPage">
-                    <StackPanel Spacing="16" Padding="28,20,28,28" MaxWidth="900" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="16" Padding="0,16,0,28" HorizontalAlignment="Center" Width="860">
                         <TextBlock Text="Create a protected archive" Style="{StaticResource TitleTextBlockStyle}" />
                         <TextBlock Text="Drag files and folders into the window, or use the buttons." Opacity="0.7" />
 
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel Spacing="10">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Content="Add files…" Click="AddFiles_Click" />
-                                    <Button Content="Add folder…" Click="AddFolder_Click" />
-                                    <Button Content="Remove selected" Click="RemoveSelected_Click" />
-                                    <Button Content="Clear" Click="ClearItems_Click" />
-                                </StackPanel>
+                                <VariableSizedWrapGrid Orientation="Horizontal">
+                                    <Button Margin="0,0,8,8" Content="Add files…" Click="AddFiles_Click" />
+                                    <Button Margin="0,0,8,8" Content="Add folder…" Click="AddFolder_Click" />
+                                    <Button Margin="0,0,8,8" Content="Remove selected" Click="RemoveSelected_Click" />
+                                    <Button Margin="0,0,8,8" Content="Clear" Click="ClearItems_Click" />
+                                </VariableSizedWrapGrid>
                                 <ListView x:Name="PackList" ItemsSource="{x:Bind PackItems}" Height="150"
                                           SelectionMode="Extended" BorderThickness="1"
                                           BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" />
@@ -126,17 +133,17 @@
                             </StackPanel>
                         </Border>
 
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="Create archive" Style="{StaticResource AccentButtonStyle}"
+                        <VariableSizedWrapGrid Orientation="Horizontal">
+                            <Button Margin="0,0,8,8" Content="Create archive" Style="{StaticResource AccentButtonStyle}"
                                     Padding="28,10" Click="CreateArchive_Click" />
-                            <Button Content="Clear all fields" Padding="20,10" Click="ClearPack_Click" />
-                        </StackPanel>
+                            <Button Margin="0,0,8,8" Content="Clear all fields" Padding="20,10" Click="ClearPack_Click" />
+                        </VariableSizedWrapGrid>
                     </StackPanel>
                 </ScrollViewer>
 
                 <!-- ============ ОТКРЫТЬ ============ -->
                 <ScrollViewer x:Name="OpenPage" Visibility="Collapsed">
-                    <StackPanel Spacing="16" Padding="28,20,28,28" MaxWidth="900" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="16" Padding="0,16,0,28" HorizontalAlignment="Center" Width="860">
                         <TextBlock Text="Verify and extract" Style="{StaticResource TitleTextBlockStyle}" />
                         <TextBlock Text="The whole archive is checked for tampering before any file is written to disk."
                                    Opacity="0.7" TextWrapping="Wrap" />
@@ -210,17 +217,17 @@
                             </Grid>
                         </Border>
 
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="Verify and extract" Style="{StaticResource AccentButtonStyle}"
+                        <VariableSizedWrapGrid Orientation="Horizontal">
+                            <Button Margin="0,0,8,8" Content="Verify and extract" Style="{StaticResource AccentButtonStyle}"
                                     Padding="28,10" Click="Unpack_Click" />
-                            <Button Content="Clear all fields" Padding="20,10" Click="ClearOpen_Click" />
-                        </StackPanel>
+                            <Button Margin="0,0,8,8" Content="Clear all fields" Padding="20,10" Click="ClearOpen_Click" />
+                        </VariableSizedWrapGrid>
                     </StackPanel>
                 </ScrollViewer>
 
                 <!-- ============ КЛЮЧИ ============ -->
                 <ScrollViewer x:Name="KeysPage" Visibility="Collapsed">
-                    <StackPanel Spacing="16" Padding="28,20,28,28" MaxWidth="900" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="16" Padding="0,16,0,28" HorizontalAlignment="Center" Width="860">
                         <TextBlock Text="Post-quantum keys" Style="{StaticResource TitleTextBlockStyle}" />
                         <TextBlock TextWrapping="Wrap" Opacity="0.7"
                                    Text="Share the public key (.pub) with senders. Keep the secret key (.key) private. It is password-encrypted, and losing the file or password makes your archives unreadable." />
@@ -240,17 +247,17 @@
                                 <CheckBox x:Name="KeyOverwrite" Content="Overwrite existing files" />
                             </StackPanel>
                         </Border>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="Create key pair" Style="{StaticResource AccentButtonStyle}"
+                        <VariableSizedWrapGrid Orientation="Horizontal">
+                            <Button Margin="0,0,8,8" Content="Create key pair" Style="{StaticResource AccentButtonStyle}"
                                     Padding="28,10" Click="Keygen_Click" />
-                            <Button Content="Clear all fields" Padding="20,10" Click="ClearKeys_Click" />
-                        </StackPanel>
+                            <Button Margin="0,0,8,8" Content="Clear all fields" Padding="20,10" Click="ClearKeys_Click" />
+                        </VariableSizedWrapGrid>
                     </StackPanel>
                 </ScrollViewer>
 
                 <!-- ============ О ПРОГРАММЕ ============ -->
                 <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed">
-                    <StackPanel Spacing="16" Padding="28,20,28,28">
+                    <StackPanel Spacing="16" Padding="0,16,0,28" HorizontalAlignment="Center" Width="860">
                         <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
                         <ComboBox x:Name="LangBox" Header="Language" MinWidth="240" SelectionChanged="Lang_Changed">
                             <ComboBoxItem Content="English" />
@@ -274,7 +281,7 @@
                 </ScrollViewer>
 
                 <ScrollViewer x:Name="AboutPage" Visibility="Collapsed">
-                    <StackPanel Spacing="16" Padding="28,20,28,28" MaxWidth="900" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="16" Padding="0,16,0,28" HorizontalAlignment="Center" Width="860">
                         <Image Source="ms-appx:///Assets/icon.png" Width="96" Height="96" HorizontalAlignment="Left" />
                         <TextBlock Text="ZLock Vault" Style="{StaticResource TitleTextBlockStyle}" />
                         <TextBlock Text="Author: PsyGioX" FontWeight="SemiBold" />
@@ -309,7 +316,7 @@
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
-        </NavigationView>
+        </Grid>
 
         <StackPanel Grid.Row="1" Spacing="0">
             <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
