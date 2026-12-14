@@ -17,8 +17,8 @@
 Каждый релиз содержит `SHA256SUMS`, таблицу SHA-256 в описании и подписанную аттестацию сборки (Sigstore, GitHub Actions). Бинарники собираются только из этого репозитория.
 
 ```powershell
-Get-FileHash .\zlock-gui-v0.3.7-win-x64.zip -Algorithm SHA256        # сверить с SHA256SUMS
-gh attestation verify zlock-gui-v0.3.7-win-x64.zip --repo PsyGioX/zlock
+Get-FileHash .\zlock-gui-v0.3.8-win-x64.zip -Algorithm SHA256        # сверить с SHA256SUMS
+gh attestation verify zlock-gui-v0.3.8-win-x64.zip --repo PsyGioX/zlock
 Get-AuthenticodeSignature .\ZLock.exe                                # подпись издателя (SignPath), если релиз подписан
 ```
 
@@ -72,8 +72,8 @@ cargo build --profile min-size --bin zlock    # CLI минимального р�
 
 ```bash
 sha256sum -c SHA256SUMS                                  # Linux
-Get-FileHash .\zlock-gui-v0.3.7-win-x64.zip -Algorithm SHA256   # PowerShell
-gh attestation verify zlock-gui-v0.3.7-win-x64.zip --repo PsyGioX/zlock
+Get-FileHash .\zlock-gui-v0.3.8-win-x64.zip -Algorithm SHA256   # PowerShell
+gh attestation verify zlock-gui-v0.3.8-win-x64.zip --repo PsyGioX/zlock
 ```
 
 Сборка GUI из исходников (Windows, .NET 8 SDK + Rust):

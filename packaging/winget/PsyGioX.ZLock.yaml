@@ -1,9 +1,9 @@
 # Шаблон манифеста winget (singleton). GitHub.com/PsyGioX
 # Перед отправкой в microsoft/winget-pkgs подставьте актуальные InstallerUrl и InstallerSha256
 # (SHA-256 из SHA256SUMS релиза) и проверьте: winget validate packaging/winget
-# Проще всего: wingetcreate update PsyGioX.ZLock --version 0.3.7 --urls <URL zip> --submit
+# Проще всего: wingetcreate update PsyGioX.ZLock --version 0.3.8 --urls <URL zip> --submit
 PackageIdentifier: PsyGioX.ZLock
-PackageVersion: 0.3.7
+PackageVersion: 0.3.8
 PackageLocale: en-US
 Publisher: PsyGioX
 PublisherUrl: https://github.com/PsyGioX
@@ -23,11 +23,11 @@ Tags:
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
-  - RelativeFilePath: zlock-cli-v0.3.7-x86_64-pc-windows-msvc\zlock.exe
+  - RelativeFilePath: zlock-cli-v0.3.8-x86_64-pc-windows-msvc\zlock.exe
     PortableCommandAlias: zlock
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/PsyGioX/zlock/releases/download/v0.3.7/zlock-cli-v0.3.7-x86_64-pc-windows-msvc.zip
+    InstallerUrl: https://github.com/PsyGioX/zlock/releases/download/v0.3.8/zlock-cli-v0.3.8-x86_64-pc-windows-msvc.zip
     InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000 # ЗАМЕНИТЕ на SHA-256 релиза
 ManifestType: singleton
 ManifestVersion: 1.6.0

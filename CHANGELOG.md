@@ -2,7 +2,7 @@
 
 Автор: [PsyGioX](https://github.com/PsyGioX)
 
-## 0.3.7
+## 0.3.8
 
 ### Зависимости и аудит
 - `ml-dsa` 0.0.4 → 0.1.3 (RUSTSEC-2025-0144, тайминг в ML-DSA).
