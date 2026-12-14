@@ -10,7 +10,7 @@ use crate::tr;
 use anyhow::{anyhow, bail, Context, Result};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
-use ml_dsa::{KeyGen, MlDsa65, Signature, VerifyingKey, B32};
+use ml_dsa::{MlDsa65, Signature, SigningKey, VerifyingKey, B32};
 use rand::rngs::OsRng;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -85,7 +85,7 @@ impl SignPublic {
 }
 
 pub struct SigningBundle {
-    kp: ml_dsa::KeyPair<MlDsa65>,
+    kp: SigningKey<MlDsa65>,
     pub public: SignPublic,
 }
 
@@ -93,8 +93,8 @@ impl SigningBundle {
     fn from_seed(seed: &[u8; SEED_LEN]) -> Result<Self> {
         let mut xi = B32::default();
         xi.as_mut_slice().copy_from_slice(seed);
-        let kp = MlDsa65::key_gen_internal(&xi);
-        let raw = kp.verifying_key().encode().to_vec();
+        let kp = SigningKey::<MlDsa65>::from_seed(&xi);
+        let raw = kp.expanded_key().verifying_key().encode().to_vec();
         Ok(Self {
             kp,
             public: SignPublic::from_bytes(&raw)?,
@@ -105,7 +105,7 @@ impl SigningBundle {
     pub fn sign(&self, msg: &[u8]) -> Result<Vec<u8>> {
         let s = self
             .kp
-            .signing_key()
+            .expanded_key()
             .sign_deterministic(msg, CTX)
             .map_err(|_| anyhow!(tr!("could not sign", "не удалось подписать")))?;
         Ok(s.encode().to_vec())

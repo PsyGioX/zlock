@@ -20,7 +20,6 @@
 
 use crate::tr;
 use anyhow::{anyhow, bail, Context, Result};
-use reed_solomon_erasure::galois_8::ReedSolomon;
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -161,8 +160,153 @@ fn trailer(header: &[u8], hashes: &[u8]) -> [u8; HASH_LEN] {
     h.finalize().into()
 }
 
-fn rs(d: usize, p: usize) -> Result<ReedSolomon> {
-    ReedSolomon::new(d, p).map_err(|e| anyhow!("reed-solomon: {e}"))
+/// Код Рида—Соломона на матрице Коши над GF(2^8) (многочлен 0x11B): любые `d` из `d + p` блоков восстанавливают данные.
+/// Строка j матрицы чётности, столбец i: 1 / ((d + j) ^ i); все `d + p ≤ 256` элементов различны, поэтому любая
+/// квадратная подматрица обратима. Собственная реализация вместо крейта reed-solomon-erasure (он тянул
+/// неподдерживаемые instant и lru с уязвимостью, RUSTSEC-2024-0384 и RUSTSEC-2026-0253).
+mod gf {
+    pub fn mul(mut a: u8, mut b: u8) -> u8 {
+        let mut r = 0u8;
+        for _ in 0..8 {
+            r ^= a & 0u8.wrapping_sub(b & 1);
+            let hi = a >> 7;
+            a = (a << 1) ^ (0x1b & 0u8.wrapping_sub(hi));
+            b >>= 1;
+        }
+        r
+    }
+
+    pub fn inv(a: u8) -> u8 {
+        // a^254; inv(0) = 0 (вызывающий код 0 не передаёт)
+        let mut r = 1u8;
+        let mut base = a;
+        let mut e = 254u32;
+        while e > 0 {
+            if e & 1 == 1 {
+                r = mul(r, base);
+            }
+            base = mul(base, base);
+            e >>= 1;
+        }
+        r
+    }
+
+    /// Таблица умножения на константу.
+    pub fn table(c: u8) -> [u8; 256] {
+        let mut t = [0u8; 256];
+        for (x, v) in t.iter_mut().enumerate() {
+            *v = mul(c, x as u8);
+        }
+        t
+    }
+
+    /// acc ^= c * src
+    pub fn mul_add(acc: &mut [u8], src: &[u8], c: u8) {
+        if c == 0 {
+            return;
+        }
+        let t = table(c);
+        for (a, s) in acc.iter_mut().zip(src) {
+            *a ^= t[*s as usize];
+        }
+    }
+}
+
+fn cauchy(d: usize, j: usize, i: usize) -> u8 {
+    gf::inv(((d + j) ^ i) as u8)
+}
+
+fn rs_check(d: usize, p: usize) -> Result<()> {
+    if d == 0 || p == 0 || d + p > 256 {
+        bail!("reed-solomon: invalid shard counts ({d}+{p})");
+    }
+    Ok(())
+}
+
+fn rs_encode(d: usize, data: &[Vec<u8>], parity: &mut [Vec<u8>]) -> Result<()> {
+    rs_check(d, parity.len())?;
+    if data.len() != d {
+        bail!("reed-solomon: wrong data shard count");
+    }
+    for (j, out) in parity.iter_mut().enumerate() {
+        out.iter_mut().for_each(|b| *b = 0);
+        for (i, sh) in data.iter().enumerate() {
+            gf::mul_add(out, sh, cauchy(d, j, i));
+        }
+    }
+    Ok(())
+}
+
+/// `shards`: d блоков данных, затем p блоков чётности; `None` = потерян. Восстанавливает только данные.
+fn rs_reconstruct_data(d: usize, p: usize, shards: &mut [Option<Vec<u8>>]) -> Result<()> {
+    rs_check(d, p)?;
+    if shards.len() != d + p {
+        bail!("reed-solomon: wrong shard count");
+    }
+    let missing: Vec<usize> = (0..d).filter(|&i| shards[i].is_none()).collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let avail: Vec<usize> = (0..p)
+        .filter(|&j| shards[d + j].is_some())
+        .take(missing.len())
+        .collect();
+    if avail.len() < missing.len() {
+        bail!(
+            "too few intact blocks: {} lost, {} parity available",
+            missing.len(),
+            avail.len()
+        );
+    }
+    let m = missing.len();
+    let len = shards.iter().flatten().map(Vec::len).next().unwrap_or(0);
+    // правые части: parity_j минус вклад известных блоков данных
+    let mut rhs: Vec<Vec<u8>> = Vec::with_capacity(m);
+    for &j in &avail {
+        let mut r = shards[d + j].clone().unwrap_or_default();
+        for i in (0..d).filter(|i| shards[*i].is_some()) {
+            if let Some(sh) = &shards[i] {
+                gf::mul_add(&mut r, sh, cauchy(d, j, i));
+            }
+        }
+        rhs.push(r);
+    }
+    // матрица m×m и её обращение методом Гаусса—Жордана
+    let mut a: Vec<Vec<u8>> = avail
+        .iter()
+        .map(|&j| missing.iter().map(|&i| cauchy(d, j, i)).collect())
+        .collect();
+    let mut inv: Vec<Vec<u8>> = (0..m).map(|r| (0..m).map(|c| u8::from(r == c)).collect()).collect();
+    for col in 0..m {
+        let piv = (col..m)
+            .find(|&r| a[r][col] != 0)
+            .ok_or_else(|| anyhow!("singular matrix"))?;
+        a.swap(col, piv);
+        inv.swap(col, piv);
+        let k = gf::inv(a[col][col]);
+        for c in 0..m {
+            a[col][c] = gf::mul(a[col][c], k);
+            inv[col][c] = gf::mul(inv[col][c], k);
+        }
+        for r in 0..m {
+            if r != col && a[r][col] != 0 {
+                let f = a[r][col];
+                for c in 0..m {
+                    let (x, y) = (gf::mul(f, a[col][c]), gf::mul(f, inv[col][c]));
+                    a[r][c] ^= x;
+                    inv[r][c] ^= y;
+                }
+            }
+        }
+    }
+    for (row, &idx) in missing.iter().enumerate() {
+        let mut out = vec![0u8; len];
+        for (c, r) in rhs.iter().enumerate() {
+            gf::mul_add(&mut out, r, inv[row][c]);
+        }
+        shards[idx] = Some(out);
+    }
+    Ok(())
 }
 
 /// Открытый и проверенный файл `.par`: заголовок, таблица хешей, трейлер.
@@ -205,10 +349,11 @@ impl Sidecar {
                 "файл чётности не прошёл проверку целостности (заголовок или таблица хешей повреждены)"
             ));
         }
-        let hashes = raw
-            .chunks_exact(HASH_LEN)
-            .map(|c| <[u8; HASH_LEN]>::try_from(c).map_err(|_| bad_sidecar()))
-            .collect::<Result<Vec<_>>>()?;
+        let (chunks, rest) = raw.as_chunks::<HASH_LEN>();
+        if !rest.is_empty() {
+            return Err(bad_sidecar());
+        }
+        let hashes = chunks.to_vec();
         Ok(Self { file: f, lay, hashes })
     }
 
@@ -342,9 +487,7 @@ fn write_sidecar(archive: &Path, mut out: File, lay: &Layout) -> Result<()> {
                 data.push(b);
             }
             let mut parity: Vec<Vec<u8>> = vec![vec![0u8; lay.shard]; lay.parity];
-            rs(d, lay.parity)?
-                .encode_sep(&data, &mut parity)
-                .map_err(|e| anyhow!("reed-solomon: {e}"))?;
+            rs_encode(d, &data, &mut parity)?;
             for p in &parity {
                 parity_hashes.push(sha(p));
                 w.write_all(p)?;
@@ -382,8 +525,8 @@ fn scan(archive: &Path, sc: &mut Sidecar) -> Result<Scan> {
     for g in 0..lay.n_groups {
         let (start, d) = lay.group_range(g);
         let mut bad = 0usize;
-        for i in start..start + d {
-            let ok = read_data_shard(&mut f, &lay, i, actual_len, &mut buf)? && sha(&buf) == sc.hashes[i];
+        for (i, h) in sc.hashes.iter().enumerate().skip(start).take(d) {
+            let ok = read_data_shard(&mut f, &lay, i, actual_len, &mut buf)? && sha(&buf) == *h;
             if !ok {
                 bad += 1;
             }
@@ -478,9 +621,9 @@ fn write_repaired(archive: &Path, sc: &mut Sidecar, out: File) -> Result<()> {
         let (start, d) = lay.group_range(g);
         let mut shards: Vec<Option<Vec<u8>>> = Vec::with_capacity(d + lay.parity);
         let mut missing_data = Vec::new();
-        for i in start..start + d {
+        for (i, h) in sc.hashes.iter().enumerate().skip(start).take(d) {
             let mut b = vec![0u8; lay.shard];
-            let ok = read_data_shard(&mut src, &lay, i, actual, &mut b)? && sha(&b) == sc.hashes[i];
+            let ok = read_data_shard(&mut src, &lay, i, actual, &mut b)? && sha(&b) == *h;
             if !ok {
                 missing_data.push(i - start);
             }
@@ -493,7 +636,7 @@ fn write_repaired(archive: &Path, sc: &mut Sidecar, out: File) -> Result<()> {
             shards.push(ok.then_some(b));
         }
         if !missing_data.is_empty() {
-            rs(d, lay.parity)?.reconstruct_data(&mut shards).map_err(|e| {
+            rs_reconstruct_data(d, lay.parity, &mut shards).map_err(|e| {
                 anyhow!(tr!(
                     "could not restore the blocks ({e})",
                     "не удалось восстановить блоки ({e})"
