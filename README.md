@@ -12,6 +12,18 @@
 
 Автор: **[PsyGioX](https://github.com/PsyGioX)** · GitHub.com/PsyGioX
 
+## Проверка скачанного (Verify your download)
+
+Каждый релиз содержит `SHA256SUMS`, таблицу SHA-256 в описании и подписанную аттестацию сборки (Sigstore, GitHub Actions). Бинарники собираются только из этого репозитория.
+
+```powershell
+Get-FileHash .\zlock-gui-v0.3.7-win-x64.zip -Algorithm SHA256        # сверить с SHA256SUMS
+gh attestation verify zlock-gui-v0.3.7-win-x64.zip --repo PsyGioX/zlock
+Get-AuthenticodeSignature .\ZLock.exe                                # подпись издателя (SignPath), если релиз подписан
+```
+
+Программа ничего не отправляет в сеть, не пишет в реестр и не устанавливает служб. Подробности — в [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+
 ## Факторы защиты
 
 Факторы комбинируются; ключ архива выводится из всех сразу через Argon2id (64 МиБ, t=3).
@@ -29,22 +41,20 @@ WinUI 3 (Windows App SDK) с Mica-фоном и Fluent-стилем: вклад�
 перетаскивание файлов в окно, выбор формата архива, выбор факторов переключателями, необязательная проверка SHA-256, плавные анимации (учитывают системную настройку анимаций), кнопки «Очистить все поля»; при смене вкладки поля (в том числе пароли) очищаются. Ядро — та же Rust-библиотека (`zlock_core.dll`).
 Секреты передаются в ядро напрямую в памяти — не через аргументы командной строки и не через переменные окружения.
 
-Скачайте `zlock-gui-*-win-x64.zip` со страницы Releases, распакуйте целиком, запустите `ZLock.exe` из корня
-(сама программа и библиотеки лежат в папке `app/`, документы — в `docs/`; корень остаётся чистым)
+Скачайте `zlock-gui-*-win-x64.zip` со страницы Releases, распакуйте целиком в отдельную папку и запустите `ZLock.exe`
+(программа портативная; документы лежат в `docs/`)
 (Windows 10 1809+ или 11, x64; установка не нужна, среда выполнения .NET и Windows App SDK уже внутри).
 
 ```
 gui/ZLock.App/              WinUI 3 приложение (XAML + C#)
 gui/ZLock.Interop.Tests/    тест моста C# ↔ Rust (работает на Linux)
 src/ffi.rs                  C-интерфейс ядра (8 функций zlock_*)
-launcher/                   крошечный ZLock.exe с иконкой для корня релиза (запускает app\ZLock.exe)
 ```
 
 ## Удаление (Windows, GUI)
 
-Запустите `Uninstall.exe` из корня распакованного релиза (или «Настройки → Удалить ZLock Vault…»). Программа покажет список и после подтверждения удалит
-`ZLock.exe`, `Uninstall.exe`, папки `app/` и `docs/` (саму папку — если в ней больше ничего нет) и настройки в `%LOCALAPPDATA%\ZLockVault`.
-Ваши архивы, ключи и распакованные файлы не затрагиваются. Установки в реестр и службы нет, поэтому ничего больше чистить не нужно.
+Программа портативная: закройте её и удалите папку. Установки в реестр и службы нет, поэтому ничего больше чистить не нужно.
+Кнопка «Настройки → Удалить сохранённые настройки…» стирает только `%LOCALAPPDATA%\ZLockVault` (язык, тема). Ваши архивы, ключи и распакованные файлы не затрагиваются.
 
 ## Установка
 
@@ -53,6 +63,8 @@ cargo install --git https://github.com/PsyGioX/zlock --locked
 # или из исходников
 git clone https://github.com/PsyGioX/zlock && cd zlock
 cargo build --release          # нужен Rust 1.89+ и компилятор C++ (для чтения RAR)
+cargo build --release --no-default-features   # lite: без чтения RAR и без C++
+cargo build --profile min-size --bin zlock    # CLI минимального размера
 ```
 
 Готовые сборки (GUI и CLI) — на странице Releases. К каждому релизу приложены `SHA256SUMS`,
@@ -60,8 +72,8 @@ cargo build --release          # нужен Rust 1.89+ и компилятор C
 
 ```bash
 sha256sum -c SHA256SUMS                                  # Linux
-Get-FileHash .\zlock-gui-v0.3.6-win-x64.zip -Algorithm SHA256   # PowerShell
-gh attestation verify zlock-gui-v0.3.6-win-x64.zip --repo PsyGioX/zlock
+Get-FileHash .\zlock-gui-v0.3.7-win-x64.zip -Algorithm SHA256   # PowerShell
+gh attestation verify zlock-gui-v0.3.7-win-x64.zip --repo PsyGioX/zlock
 ```
 
 Сборка GUI из исходников (Windows, .NET 8 SDK + Rust):
@@ -142,6 +154,43 @@ RAR читается библиотекой `unrar` (исходный код RAR
 - Файл `.zlock` без заголовка zlock **не** распаковывается как обычный ZIP — это защита от подмены архива.
 - Не поддерживаются многотомные (split) ZIP и ZIP с несколькими паролями на разные записи.
 
+## ZLOCK4: продвинутый формат (`--format zlock4`)
+
+Новый контейнер для больших архивов и сложных сценариев. Старый формат (ZLOCK3) остаётся по умолчанию и открывается как раньше; ZLOCK4 определяется по содержимому, GUI открывает его по паролю, фразе или ключу получателя.
+
+| Возможность | Команда |
+|---|---|
+| Несколько получателей (PQ-ключи) | `zlock pack дан -o out -f zlock4 --to alice.pub --to bob.pub` |
+| Подпись отправителя ML-DSA-65 (FIPS 204) | `zlock keygen --sign -o me`, затем `pack … --sign me.skey`; получатель: `unpack … --verify-from me.spub` |
+| Порог «k из n» факторов (Шамир) | `pack … --password --phrase --keyfile ключ.bin --threshold 2` |
+| Файл-ключ как фактор (флешка, любой файл) | `--keyfile FILE` |
+| Сжатие zstd, сегменты по 4 МиБ | по умолчанию; `--level 1..19`, `--level 0` без сжатия |
+| Частичная распаковка и список без распаковки всего | `unpack … --only папка/файл`, `zlock list` |
+| Скрытие точного размера (Padmé) | `--pad` |
+| Невидимый режим: ни магии, ни структуры | `pack … --stealth`, открывать `unpack … --stealth --password` |
+| Защита от «гниения» носителя (Рид-Соломон) | `zlock protect архив`, `zlock repair архив` |
+| Бумажная копия ключа и QR | `zlock paperkey-export ключ.key --qr`, `zlock paperkey-import текст -o ключ.key` |
+
+Ограничения: `--stealth` работает только в режиме «все факторы»; порог нельзя сочетать с ключами получателей; для порога нужно минимум 3 фактора. Формат описан в [docs/FORMAT_ZLOCK4.md](docs/FORMAT_ZLOCK4.md), аудит и допущения — в [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) (раздел 8). Формат новый и независимым аудитом не проверялся.
+
+## Совместимость с age
+
+Для обмена с людьми, у которых есть обычный [age](https://age-encryption.org):
+
+```
+zlock age-keygen -o id.txt                       # печатает age1… (публичный), секрет — в id.txt
+zlock age-pack папка --to age1… -o out           # → out.tar.gz.age (можно --to несколько раз или файл)
+zlock age-pack папка --passphrase -o out         # по паролю (scrypt)
+zlock unpack out.tar.gz.age --identity id.txt    # или без --identity: спросит пароль
+```
+
+Реализовано без внешней библиотеки age; поддерживаются получатели X25519 и пароль. Плагины age, SSH-ключи и armor не поддерживаются. Внутри — tar.gz, поэтому и `age -d … | tar xz` работает.
+
+## Секрет из внешней команды
+
+Формат ZLOCK4 может принимать секрет из программы:
+`--keyfile "cmd:ваша_утилита арг1 арг2"` (без оболочки; stdout 1 байт…1 МиБ хешируется как файл-ключ). Один и тот же вывод должен получаться при распаковке.
+
 ## Как это устроено
 
 ```
@@ -190,3 +239,11 @@ cargo install cargo-audit && cargo audit
 ## Лицензия
 
 MIT — см. [LICENSE](LICENSE). © 2026 [PsyGioX](https://github.com/PsyGioX)
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **What is signed:** `ZLock.exe`, `ZLock.dll`, `zlock_core.dll` (GUI) and `zlock.exe` (Windows CLI), built from this repository by GitHub Actions (`.github/workflows/release.yml`). Details: [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).
+- **Team roles:** committer, reviewer and approver of signing requests: [PsyGioX](https://github.com/PsyGioX).
+- **Privacy policy:** this program does not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. ZLock Vault makes no network connections, collects no telemetry, and processes all files and secrets locally.

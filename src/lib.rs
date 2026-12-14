@@ -7,13 +7,19 @@
 
 #![deny(unsafe_code)] // unsafe разрешён только в ffi.rs
 
+pub mod age_compat;
 pub mod archive;
 pub mod ffi;
 pub mod formats;
 pub mod hwid;
 pub mod i18n;
 pub mod kdf;
+pub mod paperkey;
+pub mod parity;
 pub mod pq;
+pub mod shamir;
+pub mod sign;
+pub mod v4;
 
 /// Водяной знак проекта: встроен в бинарники и в вывод ключа.
 pub const WATERMARK: &str = "GitHub.com/PsyGioX";

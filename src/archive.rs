@@ -61,6 +61,8 @@ pub fn archive_path(p: &Path) -> PathBuf {
 #[derive(Debug)]
 pub enum Kind {
     Zlock(Header),
+    /// ZLOCK4: сегментный формат (см. `v4`).
+    V4,
     Plain {
         encrypted: bool,
     },
@@ -75,6 +77,9 @@ pub enum Kind {
 /// Файл `.zlock` без заголовка zlock отвергается: иначе подмена архива обычным ZIP
 /// (понижение защиты) прошла бы молча.
 pub fn detect(archive: &Path) -> Result<Kind> {
+    if crate::v4::sniff(archive).unwrap_or(false) {
+        return Ok(Kind::V4);
+    }
     if let Some(format) = formats::sniff(archive)? {
         if ext_is(archive, EXT) {
             bail!(tr!(
@@ -786,6 +791,29 @@ pub fn unpack_with_credentials(archive: &Path, dest: &Path, c: Credentials) -> R
         formats::verify_sha256(archive, Some(expected))?;
     }
     let kind = detect(archive)?;
+    if let Kind::V4 = kind {
+        // GUI и CLI без расширенных параметров: пароль, фраза и ключ получателя
+        let secrets = crate::v4::secrets_from(
+            false,
+            false,
+            None,
+            c.phrase.as_ref().map(|s| s.as_str()),
+            c.password.as_ref().map(|s| s.as_str()),
+            None,
+        )?;
+        crate::v4::unpack(
+            archive,
+            dest,
+            &crate::v4::Creds4 {
+                secrets,
+                key_path: c.key_path.clone(),
+                key_password: c.key_password.clone(),
+                ..Default::default()
+            },
+            &[],
+        )?;
+        return Ok(());
+    }
     if let Kind::Foreign { format, .. } = &kind {
         return formats::unpack_foreign(archive, *format, dest, c.password.as_ref().map(|p| p.as_str()));
     }
@@ -1120,6 +1148,52 @@ pub struct Info {
 
 pub fn describe(archive: &Path) -> Result<Info> {
     let kind = detect(archive)?;
+    if let Kind::V4 = kind {
+        let s = crate::v4::summary(archive)?;
+        let mut parts = vec![s.mode.clone()];
+        if let Some((k, n)) = s.threshold {
+            parts.push(format!("{k} of {n}"));
+        }
+        if !s.recipients.is_empty() {
+            parts.push(format!("{} recipient(s)", s.recipients.len()));
+        }
+        if s.compressed {
+            parts.push("zstd".into());
+        }
+        if s.padded {
+            parts.push(tr!("padded size", "размер выровнен"));
+        }
+        if s.signed {
+            parts.push(tr!("signed (ML-DSA-65)", "подписан (ML-DSA-65)"));
+        }
+        return Ok(Info {
+            format: tr!(
+                "ZLOCK4 (XChaCha20-Poly1305 segments {} KiB: {}; names, sizes and file count are hidden)",
+                "ZLOCK4 (сегменты XChaCha20-Poly1305 по {} КиБ: {}; имена, размеры и число файлов скрыты)",
+                s.segment_kib,
+                parts.join(", ")
+            ),
+            // теги, понятные GUI: hw, phrase, password, pq (keyfile — только в CLI)
+            factors: s
+                .factors
+                .split(',')
+                .filter(|f| !f.is_empty())
+                .chain((!s.recipients.is_empty()).then_some("pq"))
+                .collect::<Vec<_>>()
+                .join(","),
+            kdf: tr!(
+                "Argon2id: m={} KiB, t={}, p={}",
+                "Argon2id: m={} КиБ, t={}, p={}",
+                s.kdf.m_kib,
+                s.kdf.t,
+                s.kdf.p
+            ),
+            pq_id: (!s.recipients.is_empty()).then(|| s.recipients.join(", ")),
+            entries: Vec::new(),
+            generic: false,
+            hidden: true,
+        });
+    }
     if let Kind::Foreign { format, encrypted } = kind {
         let i = formats::inspect(archive, format)?;
         return Ok(Info {
@@ -1177,7 +1251,7 @@ pub fn describe(archive: &Path) -> Result<Info> {
             entries: if h.version >= 3 { Vec::new() } else { entries },
             generic: false,
         },
-        Kind::Foreign { .. } => unreachable!("handled above"),
+        Kind::Foreign { .. } | Kind::V4 => unreachable!("handled above"),
         Kind::Plain { encrypted } => Info {
             format: tr!(
                 "ZIP (standard archive, not created by zlock: integrity is checked by CRC only)",

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath: GUI-архив (zip) — подписываются только собственные файлы проекта.
+     Файлы Microsoft (.NET, Windows App SDK) уже подписаны Microsoft и не трогаются.
+     GitHub.com/PsyGioX -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file-set>
+      <include path="ZLock.exe" />
+      <include path="ZLock.dll" />
+      <include path="zlock_core.dll" />
+      <authenticode-sign />
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

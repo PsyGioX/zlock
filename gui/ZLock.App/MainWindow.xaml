@@ -70,6 +70,7 @@
                                 <ComboBox x:Name="FormatBox" Header="Archive format" HorizontalAlignment="Stretch"
                                           SelectedIndex="0" SelectionChanged="Format_Changed">
                                     <ComboBoxItem Content="ZLOCK (.zlock): all protection factors, names hidden" Tag="zlock" />
+                                    <ComboBoxItem Content="ZLOCK4 (.zlock): large archives, zstd, partial extraction, several keys" Tag="zlock4" />
                                     <ComboBoxItem Content="ZIP (.zip): AES-256 password, opens in any archiver" Tag="zip" />
                                     <ComboBoxItem Content="7z (.7z): AES-256 password, names encrypted" Tag="7z" />
                                     <ComboBoxItem Content="tar.gz (.tar.gz): no encryption" Tag="tar.gz" />
@@ -271,10 +272,10 @@
 
                         <Border Style="{StaticResource CardStyle}" MaxWidth="900" HorizontalAlignment="Left">
                             <StackPanel Spacing="10">
-                                <TextBlock Text="Uninstall" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock Text="Settings data" Style="{StaticResource SubtitleTextBlockStyle}" />
                                 <TextBlock TextWrapping="Wrap" Opacity="0.7"
-                                           Text="Removes the program folder and your ZLock Vault settings. Your archives, keys and extracted files are not touched." />
-                                <Button Content="Uninstall ZLock Vault…" Click="Uninstall_Click" />
+                                           Text="ZLock Vault is portable: to remove it, delete its folder. This button deletes only saved settings. Your archives, keys and extracted files are not touched." />
+                                <Button Content="Delete saved settings…" Click="ClearSettings_Click" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

@@ -1,11 +1,15 @@
 # zlock release — GitHub.com/PsyGioX
 #
 # Как выпустить релиз (подробнее: docs/RELEASING.md):
-#   A) git tag v0.3.6 && git push origin v0.3.6      → релиз собирается автоматически
-#   B) Actions → Release → Run workflow → version=0.3.6 → тег создаётся автоматически
+#   A) git tag v0.3.7 && git push origin v0.3.7      → релиз собирается автоматически
+#   B) Actions → Release → Run workflow → version=0.3.7 → тег создаётся автоматически
 #
 # Результат: GitHub Release с CLI (Linux, Windows), GUI (Windows, WinUI 3),
 # файлом SHA256SUMS, таблицей SHA-256 в описании и подписанной аттестацией сборки.
+#
+# Подпись Authenticode (SignPath Foundation): включается, когда в Settings → Variables задана
+# SIGNPATH_ORGANIZATION_ID, а в Secrets — SIGNPATH_API_TOKEN (см. docs/CODE_SIGNING.md).
+# Пока переменной нет, релиз собирается как раньше, без подписи.
 name: Release
 
 on:
@@ -14,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Версия без «v» (совпадает с Cargo.toml и ZLock.App.csproj), например 0.3.6"
+        description: "Версия без «v» (совпадает с Cargo.toml и ZLock.App.csproj), например 0.3.7"
         required: true
         type: string
 
@@ -50,9 +54,8 @@ jobs:
           ver="${tag#v}"
           cargo_ver=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
           cs_ver=$(grep -m1 -oP '(?<=<Version>)[^<]+' gui/ZLock.App/ZLock.App.csproj)
-          launcher_ver=$(grep -m1 '^version' launcher/Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
-          if [[ "$ver" != "$cargo_ver" || "$ver" != "$cs_ver" || "$ver" != "$launcher_ver" ]]; then
-            echo "::error::Версии не совпадают: тег=$ver, Cargo.toml=$cargo_ver, ZLock.App.csproj=$cs_ver, launcher/Cargo.toml=$launcher_ver"
+          if [[ "$ver" != "$cargo_ver" || "$ver" != "$cs_ver" ]]; then
+            echo "::error::Версии не совпадают: тег=$ver, Cargo.toml=$cargo_ver, ZLock.App.csproj=$cs_ver"
             exit 1
           fi
           if [[ "$GITHUB_REF_TYPE" != "tag" ]] && git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
@@ -67,6 +70,11 @@ jobs:
   build-cli:
     name: CLI · ${{ matrix.target }}
     needs: prepare
+    # Секреты подписи лежат ТОЛЬКО в окружении release-signing (доступно лишь тегам v*), не в секретах репозитория
+    environment: release-signing
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: true
       matrix:
@@ -92,6 +100,38 @@ jobs:
           mkdir "$name"
           cp "target/${{ matrix.target }}/release/zlock" LICENSE README.md "$name/"
           tar -czf "$name.tar.gz" "$name"
+      - name: Подпись CLI · загрузка неподписанного
+        id: unsigned-cli
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-cli
+          path: target/${{ matrix.target }}/release/zlock.exe
+          if-no-files-found: error
+      - name: Подпись CLI · SignPath
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: zlock
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: cli
+          github-artifact-id: ${{ steps.unsigned-cli.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-cli
+      - name: Подпись CLI · проверка и замена
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          $d = "signed-cli"
+          $z = Get-ChildItem $d -Filter *.zip -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($z) { Expand-Archive $z.FullName -DestinationPath $d -Force }
+          $exe = "$d/zlock.exe"
+          if (-not (Test-Path $exe)) { throw "SignPath не вернул zlock.exe" }
+          $sig = Get-AuthenticodeSignature $exe
+          if ($sig.Status -ne "Valid") { throw "Подпись zlock.exe недействительна: $($sig.Status)" }
+          Copy-Item $exe "target/${{ matrix.target }}/release/zlock.exe" -Force
       - name: Упаковка (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -112,6 +152,12 @@ jobs:
     name: GUI · WinUI 3 (win-x64)
     needs: prepare
     runs-on: windows-latest
+    environment: release-signing
+    permissions:
+      contents: read
+      actions: read          # SignPath читает загруженный артефакт
+    outputs:
+      signed: ${{ steps.signed.outputs.signed }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -129,27 +175,57 @@ jobs:
           dotnet publish gui/ZLock.App/ZLock.App.csproj -c Release -r win-x64 -p:Platform=x64
           -p:ZlockCoreDll="$env:GITHUB_WORKSPACE\target\x86_64-pc-windows-msvc\release\zlock_core.dll"
           -o publish
-      - name: Лаунчер (ZLock.exe в корне архива)
-        run: cargo build --release --locked --manifest-path launcher/Cargo.toml --target x86_64-pc-windows-msvc
-      - name: Проверка состава и упаковка
+      - name: Состав пакета
         shell: pwsh
         run: |
-          foreach ($f in "ZLock.exe", "zlock_core.dll") {
+          foreach ($f in "ZLock.exe", "ZLock.dll", "zlock_core.dll") {
             if (-not (Test-Path "publish/$f")) { throw "В публикации нет $f" }
           }
-          $launcher = "launcher/target/x86_64-pc-windows-msvc/release/ZLock.exe"
-          if (-not (Test-Path $launcher)) { throw "Не собран лаунчер $launcher" }
-          $uninstaller = "launcher/target/x86_64-pc-windows-msvc/release/Uninstall.exe"
-          if (-not (Test-Path $uninstaller)) { throw "Не собран деинсталлятор $uninstaller" }
-          # Корень архива: ZLock.exe (лаунчер), Uninstall.exe (удаление), app/ (программа и библиотеки), docs/ (README, LICENSE)
+          # Плоская структура: ZLock.exe запускается напрямую (без лаунчера и деинсталлятора), документы — в docs/
+          New-Item -ItemType Directory "pkg/docs" -Force | Out-Null
+          Copy-Item "publish/*" "pkg" -Recurse
+          Copy-Item LICENSE, README.md "pkg/docs"
+      - name: Подпись GUI · загрузка неподписанного
+        id: unsigned-gui
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-gui
+          path: pkg/
+          if-no-files-found: error
+      - name: Подпись GUI · SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: zlock
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: gui
+          github-artifact-id: ${{ steps.unsigned-gui.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-gui
+      - name: Подпись GUI · проверка и замена
+        id: signed
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          $d = "signed-gui"
+          $z = Get-ChildItem $d -Filter *.zip -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($z) { Expand-Archive $z.FullName -DestinationPath $d -Force }
+          foreach ($f in "ZLock.exe", "ZLock.dll", "zlock_core.dll") {
+            $p = "$d/$f"
+            if (-not (Test-Path $p)) { throw "SignPath не вернул $f" }
+            $sig = Get-AuthenticodeSignature $p
+            if ($sig.Status -ne "Valid") { throw "Подпись $f недействительна: $($sig.Status)" }
+            Copy-Item $p "pkg/$f" -Force
+          }
+          "signed=true" >> $env:GITHUB_OUTPUT
+      - name: Упаковка
+        shell: pwsh
+        run: |
           $name = "zlock-gui-${{ needs.prepare.outputs.tag }}-win-x64"
-          $pkg = "pkg"
-          New-Item -ItemType Directory "$pkg/app", "$pkg/docs" -Force | Out-Null
-          Copy-Item "publish/*" "$pkg/app" -Recurse
-          Copy-Item $launcher "$pkg/ZLock.exe"
-          Copy-Item $uninstaller "$pkg/Uninstall.exe"
-          Copy-Item LICENSE, README.md "$pkg/docs"
-          Compress-Archive -Path "$pkg/*" -DestinationPath "$name.zip"
+          Compress-Archive -Path "pkg/*" -DestinationPath "$name.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: dist-gui-win-x64
@@ -176,6 +252,7 @@ jobs:
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          SIGNED: ${{ needs.build-gui.outputs.signed }}
         run: |
           set -euo pipefail
           # Текст релиза — раздел «## <версия>» из CHANGELOG.md (до следующего «## »)
@@ -201,7 +278,7 @@ jobs:
             echo
             echo "| Файл | Назначение |"
             echo "|---|---|"
-            echo "| \`zlock-gui-*-win-x64.zip\` | Графический интерфейс (WinUI 3), Windows 10 1809+ / 11, x64. Распаковать и запустить \`ZLock.exe\` (программа лежит в папке \`app\`, документы — в \`docs\`); полное удаление — \`Uninstall.exe\` |"
+            echo "| \`zlock-gui-*-win-x64.zip\` | Графический интерфейс (WinUI 3), Windows 10 1809+ / 11, x64. Портативная: распаковать и запустить \`ZLock.exe\`; удаление — просто удалить папку |"
             echo "| \`zlock-cli-*-x86_64-pc-windows-msvc.zip\` | Терминальная утилита, Windows x64 |"
             echo "| \`zlock-cli-*-x86_64-unknown-linux-gnu.tar.gz\` | Терминальная утилита, Linux x64 |"
             echo
@@ -215,7 +292,11 @@ jobs:
             echo
             echo "**Происхождение сборки:** \`gh attestation verify <файл> --repo ${GITHUB_REPOSITORY}\`"
             echo
-            echo "> Бинарники не подписаны сертификатом Authenticode: Windows SmartScreen может показать предупреждение. Сверяйте SHA-256 и аттестацию."
+            if [[ "$SIGNED" == "true" ]]; then
+              echo "> Файлы \`.exe\` и \`.dll\` проекта подписаны через SignPath Foundation (Authenticode). Сверяйте также SHA-256 и аттестацию."
+            else
+              echo "> Бинарники не подписаны сертификатом Authenticode: Windows SmartScreen может показать предупреждение. Сверяйте SHA-256 и аттестацию."
+            fi
             echo
             echo "GitHub.com/PsyGioX"
           } > ../notes.md

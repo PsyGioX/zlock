@@ -1,0 +1,6 @@
+# Изменения в сборке и подписи требуют ревью владельца. GitHub.com/PsyGioX
+/.github/       @PsyGioX
+/.signpath/     @PsyGioX
+/docs/CODE_SIGNING.md @PsyGioX
+/Cargo.toml     @PsyGioX
+/Cargo.lock     @PsyGioX

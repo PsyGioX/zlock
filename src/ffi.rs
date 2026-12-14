@@ -156,8 +156,43 @@ pub unsafe extern "C" fn zlock_pack(
             .map(PathBuf::from)
             .collect();
         let output = required(output, "output")?;
-        let format = crate::formats::Format::parse(&text(format)?.unwrap_or_default())?;
+        let format_name = text(format)?.unwrap_or_default();
         let for_hwid = text(for_hwid)?;
+        if format_name.eq_ignore_ascii_case("zlock4") {
+            // ZLOCK4 из GUI: пароль, фраза, железо и ключ получателя (остальное — в CLI)
+            let secrets = crate::v4::secrets_from(
+                true,
+                flags & FLAG_HW != 0 || for_hwid.is_some(),
+                for_hwid.as_deref(),
+                if flags & FLAG_PHRASE != 0 {
+                    secret(phrase)?.as_ref().map(|s| s.as_str().to_owned())
+                } else {
+                    None
+                }
+                .as_deref(),
+                if flags & FLAG_PASSWORD != 0 {
+                    secret(password)?.as_ref().map(|s| s.as_str().to_owned())
+                } else {
+                    None
+                }
+                .as_deref(),
+                None,
+            )?;
+            let created = crate::v4::pack(crate::v4::PackOpts4 {
+                inputs,
+                output: PathBuf::from(&output),
+                force: flags & FLAG_FORCE != 0,
+                secrets,
+                recipients: text(recipient)?.map(PathBuf::from).into_iter().collect(),
+                allow_weak: flags & FLAG_ALLOW_WEAK != 0,
+                ..Default::default()
+            })?;
+            if flags & FLAG_SHA256 != 0 {
+                crate::formats::write_sidecar(&created)?;
+            }
+            return Ok(created.to_string_lossy().into_owned());
+        }
+        let format = crate::formats::Format::parse(&format_name)?;
         let recipient = text(recipient)?.map(PathBuf::from);
         let factors = Factors {
             hw: flags & FLAG_HW != 0 || for_hwid.is_some(),

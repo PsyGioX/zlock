@@ -18,10 +18,13 @@
     <SelfContained>true</SelfContained>
     <!-- Без ICU. ReadyToRun не включаем: он увеличивает файлы, и первый запуск может быть дольше -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Без отладочных символов: меньше файлы -->
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <Version>0.3.6</Version>
+    <Version>0.3.7</Version>
     <Authors>PsyGioX</Authors>
     <Company>PsyGioX</Company>
     <Product>ZLock Vault</Product>

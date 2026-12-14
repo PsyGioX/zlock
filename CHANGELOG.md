@@ -2,6 +2,26 @@
 
 Автор: [PsyGioX](https://github.com/PsyGioX)
 
+## 0.3.7
+
+### age и внешние ключи
+- `age-keygen`, `age-pack` (tar.gz → age, получатели `age1…` или пароль) и автоопределение age в `unpack` (`--identity` или пароль). Файлы открываются обычным `age`/`rage` и наоборот.
+- `--keyfile "cmd:ПРОГРАММА арг…"` — секрет из внешней команды (без оболочки, ≤1 МиБ).
+
+- **Меньше ложных срабатываний антивирусов:** из релиза убраны `Uninstall.exe` и лаунчер `ZLock.exe` (копирование себя во временную папку и `cmd /C … del` выглядят как дроппер).
+  GUI теперь портативный и плоский: `ZLock.exe` запускается напрямую, документы лежат в `docs/`, удаление — удалить папку.
+  В настройках вместо «Удалить ZLock Vault…» кнопка «Удалить сохранённые настройки…» (только `%LOCALAPPDATA%\ZLockVault`).
+- **Подпись Authenticode (SignPath Foundation):** релиз-workflow подписывает `ZLock.exe`, `ZLock.dll`, `zlock_core.dll` и CLI `zlock.exe`; включается переменной `SIGNPATH_ORGANIZATION_ID`, см. `docs/CODE_SIGNING.md`.
+- **Размер:** чтение RAR вынесено в cargo-фичу `rar` (включена по умолчанию; тянет C++-библиотеку). Lite-сборка: `cargo build --release --no-default-features`.
+  Профиль `min-size` (`opt-level="z"`, `panic="abort"`) для CLI: `cargo build --profile min-size --bin zlock`. В GUI отключены отладочные символы.
+- **Новый формат ZLOCK4** (`--format zlock4`): сегменты с произвольным доступом (XChaCha20-Poly1305), сжатие zstd, несколько получателей,
+  подпись отправителя ML-DSA-65 (`keygen --sign`, `--sign`, `--verify-from`), пороговые факторы по Шамиру (`--threshold`), файл-ключ (`--keyfile`),
+  выравнивание размера (`--pad`, Padmé), режим без магии (`--stealth`), частичная распаковка (`--only`) и `zlock list`.
+- **Защита от порчи носителя:** `zlock protect` создаёт файл чётности Рида-Соломона, `zlock repair` исправляет повреждённые блоки.
+- **Бумажная копия ключа:** `zlock paperkey-export` (текст с контрольными суммами строк и QR) и `zlock paperkey-import`.
+- **Секреты подписи:** окружение `release-signing` (секреты доступны только тегам `v*`), сканер gitleaks, CODEOWNERS, расширенный `.gitignore`.
+- **Документы:** блок проверки загрузки в начале README, политика подписи, манифест winget (`packaging/winget`).
+
 ## 0.3.6
 
 - **GUI:** отключён ReadyToRun (и `TieredPGO=false`), настройки компиляции как в 0.3.2 — файлы меньше; цель — вернуть быстрый первый запуск.

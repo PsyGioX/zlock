@@ -1,7 +1,7 @@
 # zlock — GitHub.com/PsyGioX
 [package]
 name = "zlock"
-version = "0.3.6"
+version = "0.3.7"
 edition = "2021"
 rust-version = "1.89"
 authors = ["PsyGioX <https://github.com/PsyGioX>"]
@@ -20,6 +20,11 @@ crate-type = ["rlib", "cdylib"]
 name = "zlock"
 path = "src/main.rs"
 
+[features]
+default = ["rar"]
+# Чтение RAR (C++-библиотека unrar). Без неё: `cargo build --release --no-default-features` — «lite»-сборка.
+rar = ["dep:unrar"]
+
 [dependencies]
 anyhow = "1"
 argon2 = "0.6"
@@ -31,8 +36,13 @@ sevenz-rust2 = { version = "0.28", default-features = false, features = ["compre
 bzip2 = "0.6"
 zstd = "0.14"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
-unrar = "0.5"
+unrar = { version = "0.5", optional = true }
 hex = "0.4"
+ml-dsa = "0.0.4"
+hmac = "0.13"
+scrypt = { version = "0.12", default-features = false }
+reed-solomon-erasure = "6"
+qrcode = { version = "0.15", default-features = false }
 ml-kem = { version = "0.2", features = ["deterministic"] }
 rand = "0.8"
 rpassword = "7"
@@ -64,3 +74,9 @@ lto = true
 strip = true
 codegen-units = 1
 # panic = "unwind" (по умолчанию): ffi перехватывает panic, иначе GUI аварийно завершится
+
+# Минимальный размер для CLI: `cargo build --profile min-size --bin zlock` (для zlock_core.dll не подходит: panic=abort)
+[profile.min-size]
+inherits = "release"
+opt-level = "z"
+panic = "abort"

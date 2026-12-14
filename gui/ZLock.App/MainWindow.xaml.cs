@@ -213,7 +213,7 @@ public sealed partial class MainWindow : Window
     {
         if (!_ready) return;
         var fmt = CurrentFormat;
-        var zlock = fmt == "zlock";
+        var zlock = fmt == "zlock" || fmt == "zlock4";
         PhSwitch.IsEnabled = HwSwitch.IsEnabled = PqSwitch.IsEnabled = zlock;
         if (!zlock) PhSwitch.IsOn = HwSwitch.IsOn = PqSwitch.IsOn = false;
         PwSwitch.IsEnabled = fmt != "tar.gz";
@@ -224,6 +224,7 @@ public sealed partial class MainWindow : Window
         {
             "zip" => L.T("Standard ZIP with AES-256. File names stay visible; any modern archiver can open it."),
             "7z" => L.T("7z with AES-256: contents and file names are encrypted. Needs 7-Zip or similar to open outside ZLock."),
+            "zlock4" => L.T("ZLOCK4: segmented format with zstd compression and partial extraction. Signing, threshold, key file and stealth mode are in the command line."),
             "tar.gz" => L.T("tar.gz is not encrypted: anyone can read it. Use it only for packing without secrets."),
             _ => L.T("ZLOCK: file names, sizes and file count are hidden; password, phrase, hardware and post-quantum key can be combined."),
         };
@@ -547,20 +548,26 @@ public sealed partial class MainWindow : Window
 
     // ---------- удаление ----------
 
-    private void Uninstall_Click(object sender, RoutedEventArgs e)
+    private async void ClearSettings_Click(object sender, RoutedEventArgs e)
     {
-        // лаунчер лежит на уровень выше app\ZLock.exe; он сам спросит подтверждение и покажет, что будет удалено
-        var launcher = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Uninstall.exe"));
-        if (!File.Exists(launcher))
+        // Только файлы настроек в %LOCALAPPDATA%\ZLockVault. Программа портативная: чтобы удалить её, достаточно удалить папку.
+        var dlg = new ContentDialog
         {
-            Show(InfoBarSeverity.Warning, L.T("Uninstaller not found"),
-                 L.T("Uninstall.exe was not found next to ZLock.exe. Run it from the folder you extracted the release to."));
-            return;
-        }
+            XamlRoot = Content.XamlRoot,
+            Title = L.T("Delete ZLock Vault settings?"),
+            Content = L.T("Removes saved language and theme settings. Your archives, keys and extracted files are not touched."),
+            PrimaryButtonText = L.T("Delete"),
+            CloseButtonText = L.T("Cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(launcher) { UseShellExecute = true });
-            Application.Current.Exit(); // программу нельзя удалить, пока она запущена
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZLockVault");
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            Show(InfoBarSeverity.Success, L.T("Settings deleted"),
+                 L.T("To remove the program, close it and delete its folder."));
         }
         catch (Exception ex) { Show(InfoBarSeverity.Error, L.T("Error"), ex.Message); }
     }

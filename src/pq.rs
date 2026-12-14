@@ -103,7 +103,7 @@ fn from_seed(seed: &[u8; SEED_LEN]) -> Result<SecretKeyBundle> {
     })
 }
 
-fn wrap_key(password: &str, salt: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
+pub(crate) fn wrap_key(password: &str, salt: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
     let mut k = Zeroizing::new([0u8; 32]);
     KdfParams::default()
         .argon2()?
@@ -164,7 +164,7 @@ pub fn load_secret(file: &[u8], password: &str) -> Result<SecretKeyBundle> {
     from_seed(&arr)
 }
 
-fn write_file(path: &Path, data: &[u8], private: bool, force: bool) -> Result<()> {
+pub fn write_file(path: &Path, data: &[u8], private: bool, force: bool) -> Result<()> {
     let mut o = OpenOptions::new();
     o.write(true);
     if force {

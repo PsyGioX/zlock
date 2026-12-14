@@ -1,0 +1,7 @@
+# zlock — настройки gitleaks. GitHub.com/PsyGioX
+title = "zlock"
+[extend]
+useDefault = true
+[allowlist]
+description = "Тестовые данные RAR (общеизвестные пароли из пакета unrar)"
+paths = ['''tests/data/''']

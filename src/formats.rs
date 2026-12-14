@@ -264,6 +264,9 @@ pub fn inspect(path: &Path, f: Foreign) -> Result<ForeignInfo> {
             }),
             Err(e) => Err(anyhow!(e)),
         },
+        #[cfg(not(feature = "rar"))]
+        Foreign::Rar => bail!(rar_disabled()),
+        #[cfg(feature = "rar")]
         Foreign::Rar => match unrar::Archive::new(path).open_for_listing() {
             Ok(list) => {
                 let mut entries = Vec::new();
@@ -435,7 +438,10 @@ pub fn unpack_foreign(path: &Path, f: Foreign, dest: &Path, password: Option<&st
     match f {
         Foreign::Tar(codec) => unpack_tar(path, codec, dest),
         Foreign::SevenZ => unpack_7z(path, dest, password),
+        #[cfg(feature = "rar")]
         Foreign::Rar => unpack_rar(path, dest, password),
+        #[cfg(not(feature = "rar"))]
+        Foreign::Rar => bail!(rar_disabled()),
     }
 }
 
@@ -618,7 +624,17 @@ fn unpack_7z(path: &Path, dest: &Path, password: Option<&str>) -> Result<()> {
 }
 
 // ---------- RAR ----------
+// Чтение RAR — необязательная функция (`--features rar`, включена по умолчанию): она тянет C++-библиотеку unrar.
 
+#[cfg(not(feature = "rar"))]
+fn rar_disabled() -> String {
+    tr!(
+        "RAR support is not included in this build (use the full build)",
+        "поддержка RAR не включена в эту сборку (используйте полную сборку)"
+    )
+}
+
+#[cfg(feature = "rar")]
 fn rar_err(has_pw: bool) -> impl Fn(unrar::error::UnrarError) -> anyhow::Error {
     move |e| match e.code {
         unrar::error::Code::MissingPassword => anyhow!(tr!(
@@ -634,6 +650,7 @@ fn rar_err(has_pw: bool) -> impl Fn(unrar::error::UnrarError) -> anyhow::Error {
     }
 }
 
+#[cfg(feature = "rar")]
 /// Классификация записи RAR: `Some(is_dir)` — обработать, `None` — пропустить.
 fn rar_kind(e: &unrar::FileHeader) -> Result<Option<bool>> {
     if e.is_split() {
@@ -657,6 +674,7 @@ fn rar_kind(e: &unrar::FileHeader) -> Result<Option<bool>> {
     })
 }
 
+#[cfg(feature = "rar")]
 fn open_rar(
     path: &Path,
     password: Option<&str>,
@@ -668,6 +686,7 @@ fn open_rar(
     a.open_for_processing().map_err(rar_err(password.is_some()))
 }
 
+#[cfg(feature = "rar")]
 fn unpack_rar(path: &Path, dest: &Path, password: Option<&str>) -> Result<()> {
     let err = rar_err(password.is_some());
     // 1. Проверка (контрольные суммы каждого файла) до записи на диск.
@@ -1076,12 +1095,14 @@ mod tests {
 
     // ---------- RAR: готовые архивы из пакета unrar (tests/data) ----------
 
+    #[cfg(feature = "rar")]
     fn rar(name: &str, d: &Path) -> PathBuf {
         let p = d.join(name);
         fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name), &p).unwrap();
         p
     }
 
+    #[cfg(feature = "rar")]
     #[test]
     fn rar_plain_encrypted_and_hidden_headers() {
         let d = tmp("rar");
@@ -1109,6 +1130,7 @@ mod tests {
         assert!(fs::read_dir(d.join("o4")).unwrap().count() > 0);
     }
 
+    #[cfg(feature = "rar")]
     #[test]
     fn garbage_rar_is_an_error_not_a_crash() {
         let d = tmp("rargarbage");

@@ -11,4 +11,21 @@
 /publish/
 *.user
 .vs/
-/launcher/target
+
+# Секреты и ключи — никогда в репозиторий
+*.pfx
+*.p12
+*.pem
+*.cer
+*.snk
+*.spc
+*.pvk
+*.jks
+*.keystore
+*.skey
+*.key
+.env
+.env.*
+signpath*.json
+*.token
+secrets/
