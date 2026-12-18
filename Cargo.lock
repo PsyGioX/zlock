@@ -1546,7 +1546,7 @@ checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
 
 [[package]]
 name = "zlock"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anyhow",
  "argon2",

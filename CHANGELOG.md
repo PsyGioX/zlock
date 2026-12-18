@@ -2,7 +2,7 @@
 
 Автор: [PsyGioX](https://github.com/PsyGioX)
 
-## 0.3.8
+## 0.3.9
 
 ### GUI для GNOME
 - Новый пакет `gui-gtk`: нативный интерфейс GTK 4 + libadwaita (вкладки «Создать/Открыть/Ключи», русский и английский, Flatpak-манифест для GNOME 51, `.desktop`, AppStream, MIME-тип `.zlock`, job в CI).
