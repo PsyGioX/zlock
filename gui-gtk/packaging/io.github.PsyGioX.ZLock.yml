@@ -1,0 +1,34 @@
+# Flatpak-манифест ZLock Vault (GNOME 51). Сборка: ./packaging/build-flatpak.sh
+app-id: io.github.PsyGioX.ZLock
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: zlock-gtk
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Сети нет намеренно. Доступ к файлам — только через системный диалог (портал).
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/zlock/cargo
+modules:
+  - name: zlock
+    buildsystem: simple
+    build-options:
+      build-args: [--share=network]   # для локальной сборки; для Flathub замените на cargo-sources.json
+    build-commands:
+      - cargo build --release --manifest-path gui-gtk/Cargo.toml
+      - install -Dm755 gui-gtk/target/release/zlock-gtk /app/bin/zlock-gtk
+      - install -Dm644 gui-gtk/data/io.github.PsyGioX.ZLock.desktop /app/share/applications/io.github.PsyGioX.ZLock.desktop
+      - install -Dm644 gui-gtk/data/io.github.PsyGioX.ZLock.metainfo.xml /app/share/metainfo/io.github.PsyGioX.ZLock.metainfo.xml
+      - install -Dm644 gui-gtk/data/io.github.PsyGioX.ZLock.mime.xml /app/share/mime/packages/io.github.PsyGioX.ZLock.xml
+      - install -Dm644 gui-gtk/data/icons/hicolor/scalable/apps/io.github.PsyGioX.ZLock.svg /app/share/icons/hicolor/scalable/apps/io.github.PsyGioX.ZLock.svg
+      - install -Dm644 gui-gtk/data/icons/hicolor/symbolic/apps/io.github.PsyGioX.ZLock-symbolic.svg /app/share/icons/hicolor/symbolic/apps/io.github.PsyGioX.ZLock-symbolic.svg
+    sources:
+      - type: dir
+        path: ..

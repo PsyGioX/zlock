@@ -1,0 +1,35 @@
+# zlock-gtk — нативный GTK 4 / libadwaita интерфейс для GNOME — GitHub.com/PsyGioX
+[package]
+name = "zlock-gtk"
+version = "0.3.8"
+edition = "2021"
+rust-version = "1.89"
+authors = ["PsyGioX <https://github.com/PsyGioX>"]
+description = "Графический интерфейс ZLock Vault для GNOME (GTK 4 + libadwaita) поверх ядра zlock_core"
+repository = "https://github.com/PsyGioX/zlock"
+homepage = "https://github.com/PsyGioX"
+license = "MIT"
+publish = false
+
+# Отдельный пакет со своим Cargo.lock: основной проект и его CI не требуют GTK и не зависят от gtk-rs.
+[workspace]
+
+[[bin]]
+name = "zlock-gtk"
+path = "src/main.rs"
+
+[dependencies]
+# Ядро: тот же код, что в CLI и Windows-GUI (через его C-интерфейс `zlock_core::ffi`).
+zlock = { path = "..", default-features = true }
+# Базовый уровень API: GTK 4.14 / libadwaita 1.5 (GNOME 46). Всё это есть и в GNOME 51 —
+# GTK и libadwaita сохраняют обратную совместимость внутри 4.x / 1.x.
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
+serde_json = "1"
+zeroize = "1"
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
+# panic = "unwind": ffi перехватывает panic ядра, иначе GUI аварийно завершится

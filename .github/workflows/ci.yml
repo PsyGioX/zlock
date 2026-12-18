@@ -30,6 +30,27 @@ jobs:
           cargo clippy --all-targets --locked --no-default-features -- -D warnings
           cargo test --release --locked --no-default-features
 
+  gtk:
+    name: GUI · GTK 4 / libadwaita (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gui-gtk
+      - name: Зависимости GTK
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev desktop-file-utils appstream
+      - run: cargo fmt --check --manifest-path gui-gtk/Cargo.toml
+      - run: cargo clippy --all-targets --locked --manifest-path gui-gtk/Cargo.toml -- -D warnings
+      - run: cargo test --locked --manifest-path gui-gtk/Cargo.toml
+      - name: Проверка desktop/AppStream
+        run: |
+          desktop-file-validate gui-gtk/data/io.github.PsyGioX.ZLock.desktop
+          appstreamcli validate --no-net gui-gtk/data/io.github.PsyGioX.ZLock.metainfo.xml
+
   audit:
     name: cargo audit
     runs-on: ubuntu-latest

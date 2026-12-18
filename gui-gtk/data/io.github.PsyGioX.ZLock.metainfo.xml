@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.PsyGioX.ZLock</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>ZLock Vault</name>
+  <developer id="io.github.psygiox"><name>PsyGioX</name></developer>
+  <summary>Archiver with strong and post-quantum encryption</summary>
+  <summary xml:lang="ru">Архиватор с сильным и постквантовым шифрованием</summary>
+  <description>
+    <p>ZLock Vault packs files into protected archives and opens them after a full integrity check. The ZLOCK format hides file names, sizes and file count, and combines a password, a secret phrase, hardware binding and a hybrid post-quantum key (ML-KEM-768 + X25519). Regular ZIP, 7z and tar.gz are supported as well.</p>
+    <p xml:lang="ru">ZLock Vault упаковывает файлы в защищённые архивы и открывает их после полной проверки целостности. Формат ZLOCK скрывает имена, размеры и число файлов и сочетает пароль, секретную фразу, привязку к железу и гибридный постквантовый ключ (ML-KEM-768 + X25519). Поддерживаются также обычные ZIP, 7z и tar.gz.</p>
+  </description>
+  <launchable type="desktop-id">io.github.PsyGioX.ZLock.desktop</launchable>
+  <url type="homepage">https://github.com/PsyGioX/zlock</url>
+  <url type="bugtracker">https://github.com/PsyGioX/zlock/issues</url>
+  <content_rating type="oars-1.1"/>
+  <supports><control>keyboard</control><control>pointing</control><control>touch</control></supports>
+  <requires><display_length compare="ge">360</display_length></requires>
+  <provides><binary>zlock-gtk</binary></provides>
+  <categories><category>Utility</category><category>Archiving</category></categories>
+  <releases>
+    <release version="0.3.8" date="2026-12-18"><description><p>First GTK 4 / libadwaita release.</p></description></release>
+  </releases>
+</component>

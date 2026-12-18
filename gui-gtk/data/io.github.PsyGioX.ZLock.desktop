@@ -1,0 +1,15 @@
+[Desktop Entry]
+Name=ZLock Vault
+Name[ru]=ZLock Vault
+GenericName=Encrypted archiver
+GenericName[ru]=Шифрующий архиватор
+Comment=Create and open archives with strong and post-quantum encryption
+Comment[ru]=Создание и открытие архивов с сильным и постквантовым шифрованием
+Exec=zlock-gtk %F
+Icon=io.github.PsyGioX.ZLock
+Terminal=false
+Type=Application
+Categories=GTK;GNOME;Utility;Archiving;
+Keywords=archive;encrypt;zip;7z;password;security;vault;архив;шифрование;
+MimeType=application/x-zlock;application/zip;application/x-7z-compressed;application/x-compressed-tar;
+StartupNotify=true
