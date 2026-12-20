@@ -1200,7 +1200,7 @@ mod tests {
     fn rejects_hostile_zip() {
         let dir = tmp("evil");
         let mk = |name: &str| {
-            let p = dir.join(format!("{}.zmd", name.replace(['/', '.'], "_")));
+            let p = dir.join(format!("{}.zmd", name.replace(['/', '\\', '.'], "_")));
             let mut z = ZipWriter::new(File::create(&p).unwrap());
             let o: FileOptions<()> = FileOptions::default();
             z.start_file("index.md", o).unwrap();
