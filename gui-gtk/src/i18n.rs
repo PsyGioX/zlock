@@ -104,6 +104,7 @@ mod tests {
             include_str!("ui/keys.rs"),
             include_str!("ui/prefs.rs"),
             include_str!("ui/dialogs.rs"),
+            include_str!("ui/editor.rs"),
         ];
         let mut used = std::collections::BTreeSet::new();
         for src in sources {

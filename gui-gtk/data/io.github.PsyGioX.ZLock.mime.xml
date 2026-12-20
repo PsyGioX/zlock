@@ -6,4 +6,18 @@
     <glob pattern="*.zlock"/>
     <icon name="io.github.PsyGioX.ZLock"/>
   </mime-type>
+  <mime-type type="application/x-zmd">
+    <comment>ZLock Markdown document (.zmd, MDZip)</comment>
+    <comment xml:lang="ru">Документ Markdown ZLock (.zmd, MDZip)</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.zmd"/>
+    <icon name="io.github.PsyGioX.ZLock"/>
+  </mime-type>
+  <mime-type type="application/vnd.mdzip">
+    <comment>MDZip document</comment>
+    <comment xml:lang="ru">Документ MDZip</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.mdz"/>
+    <icon name="io.github.PsyGioX.ZLock"/>
+  </mime-type>
 </mime-info>

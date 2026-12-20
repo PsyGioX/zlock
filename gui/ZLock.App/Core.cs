@@ -30,6 +30,13 @@ public sealed record ArchiveInfo(
     public bool NeedsKey => Factors.Split(',').Contains("pq");
 }
 
+/// Сведения об открытом документе .zmd (рабочая папка уже заполнена файлами документа).
+public sealed record ZmdInfo(
+    [property: JsonPropertyName("entry")] string Entry,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("protected")] bool Protected,
+    [property: JsonPropertyName("files")] string[] Files);
+
 public sealed record KeyPair(
     [property: JsonPropertyName("pub")] string Pub,
     [property: JsonPropertyName("key")] string Key,
@@ -79,6 +86,42 @@ internal static class Native
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? keyPath,
         byte[]? keyPassword,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? sha256,
+        out IntPtr result);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int zlock_zmd_is_protected(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path, out IntPtr result);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int zlock_zmd_new(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destDir,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? title,
+        out IntPtr result);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int zlock_zmd_open(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destDir,
+        byte[]? phrase, byte[]? password,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? keyPath,
+        byte[]? keyPassword,
+        out IntPtr result);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int zlock_zmd_save(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string srcDir,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string output,
+        uint flags,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? forHwid,
+        byte[]? phrase, byte[]? password,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? recipient,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? title,
+        out IntPtr result);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int zlock_zmd_blocks(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string markdown,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? entry,
         out IntPtr result);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -161,5 +204,54 @@ public static class Core
             return Take(rc, p);
         }
         finally { Wipe(ph); Wipe(pw); Wipe(kp); }
+    }
+
+    // ---------- документы .zmd ----------
+
+    public static bool ZmdIsProtected(string path)
+    {
+        var rc = Native.zlock_zmd_is_protected(path, out var p);
+        return Take(rc, p) == "true";
+    }
+
+    /// Создаёт рабочую папку нового документа.
+    public static ZmdInfo ZmdNew(string dir, string title)
+    {
+        var rc = Native.zlock_zmd_new(dir, title, out var p);
+        return JsonSerializer.Deserialize<ZmdInfo>(Take(rc, p), Json)!;
+    }
+
+    /// Раскладывает документ .zmd в пустую папку `dir`.
+    public static ZmdInfo ZmdOpen(string path, string dir, string? phrase, string? password,
+                                  string? keyPath, string? keyPassword)
+    {
+        var ph = Secret(phrase); var pw = Secret(password); var kp = Secret(keyPassword);
+        try
+        {
+            var rc = Native.zlock_zmd_open(path, dir, ph, pw,
+                string.IsNullOrWhiteSpace(keyPath) ? null : keyPath, kp, out var p);
+            return JsonSerializer.Deserialize<ZmdInfo>(Take(rc, p), Json)!;
+        }
+        finally { Wipe(ph); Wipe(pw); Wipe(kp); }
+    }
+
+    /// Собирает документ из рабочей папки. Без факторов получается обычный MDZip.
+    public static string ZmdSave(string dir, string output, uint flags, string? phrase, string? password, string? title)
+    {
+        var ph = Secret(phrase); var pw = Secret(password);
+        try
+        {
+            var rc = Native.zlock_zmd_save(dir, output, flags, null, ph, pw, null,
+                string.IsNullOrWhiteSpace(title) ? null : title.Trim(), out var p);
+            return Take(rc, p);
+        }
+        finally { Wipe(ph); Wipe(pw); }
+    }
+
+    /// Markdown → блоки для нативного просмотра (JSON-массив).
+    public static string ZmdBlocks(string markdown, string entry)
+    {
+        var rc = Native.zlock_zmd_blocks(markdown, entry, out var p);
+        return Take(rc, p);
     }
 }

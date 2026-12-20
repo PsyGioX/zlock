@@ -1,0 +1,70 @@
+<!-- zlock GUI (WinUI 3) — редактор документов .zmd — GitHub.com/PsyGioX -->
+<Window
+    x:Class="ZLock.App.EditorWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid x:Name="Root" AllowDrop="True" DragOver="Root_DragOver" Drop="Root_Drop">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Файл -->
+        <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal" Spacing="6" Padding="12,8,12,4">
+                <Button x:Name="NewBtn" Content="New" Click="New_Click" />
+                <Button x:Name="OpenBtn" Content="Open…" Click="Open_Click" />
+                <Button x:Name="SaveBtn" Content="Save" Click="Save_Click" Style="{StaticResource AccentButtonStyle}" />
+                <Button x:Name="SaveAsBtn" Content="Save as…" Click="SaveAs_Click" />
+                <Button x:Name="ProtectBtn" Content="Protection…" Click="Protect_Click" />
+                <Button x:Name="TitleBtn" Content="Title…" Click="Title_Click" />
+                <ToggleButton x:Name="PreviewBtn" Content="Preview" IsChecked="True" Click="Preview_Click" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Правка -->
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal" Spacing="4" Padding="12,0,12,8">
+                <Button x:Name="BoldBtn" Content="B" FontWeight="Bold" Click="Bold_Click" ToolTipService.ToolTip="Bold (Ctrl+B)" />
+                <Button x:Name="ItalicBtn" Content="I" FontStyle="Italic" Click="Italic_Click" ToolTipService.ToolTip="Italic (Ctrl+I)" />
+                <Button x:Name="StrikeBtn" Content="S" Click="Strike_Click" ToolTipService.ToolTip="Strikethrough" />
+                <Button x:Name="CodeBtn" Content="&lt;/&gt;" FontFamily="Consolas" Click="Code_Click" ToolTipService.ToolTip="Code" />
+                <Button x:Name="H1Btn" Content="H1" Click="H1_Click" ToolTipService.ToolTip="Heading 1" />
+                <Button x:Name="H2Btn" Content="H2" Click="H2_Click" ToolTipService.ToolTip="Heading 2" />
+                <Button x:Name="H3Btn" Content="H3" Click="H3_Click" ToolTipService.ToolTip="Heading 3" />
+                <Button x:Name="ListBtn" Content="• List" Click="List_Click" ToolTipService.ToolTip="Bulleted list" />
+                <Button x:Name="NumBtn" Content="1. List" Click="Num_Click" ToolTipService.ToolTip="Numbered list" />
+                <Button x:Name="QuoteBtn" Content="Quote" Click="Quote_Click" ToolTipService.ToolTip="Quote" />
+                <Button x:Name="LinkBtn" Content="Link" Click="Link_Click" ToolTipService.ToolTip="Link (Ctrl+K)" />
+                <Button x:Name="ImageBtn" Content="Image…" Click="Image_Click" ToolTipService.ToolTip="Insert image" />
+                <Button x:Name="CleanBtn" Content="Remove unused images" Click="Clean_Click" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Текст и просмотр -->
+        <Grid x:Name="Split" Grid.Row="2" ColumnSpacing="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="PreviewCol" Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="Editor" Grid.Column="0" AcceptsReturn="True" TextWrapping="Wrap"
+                     IsSpellCheckEnabled="False" FontFamily="Consolas" FontSize="14"
+                     VerticalAlignment="Stretch" HorizontalAlignment="Stretch"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     TextChanged="Editor_TextChanged" KeyDown="Editor_KeyDown" />
+            <ScrollViewer x:Name="PreviewScroll" Grid.Column="1" Padding="20,12,20,12">
+                <RichTextBlock x:Name="Preview" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+            </ScrollViewer>
+        </Grid>
+
+        <StackPanel Grid.Row="3" Spacing="0">
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+            <InfoBar x:Name="Status" IsOpen="False" IsClosable="True" />
+            <TextBlock x:Name="Stats" HorizontalAlignment="Right" Margin="12,2,12,4" Opacity="0.6" FontSize="12" />
+        </StackPanel>
+    </Grid>
+
+</Window>

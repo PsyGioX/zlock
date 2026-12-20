@@ -286,10 +286,163 @@ pub unsafe extern "C" fn zlock_sha256(path: *const c_char, out: *mut *mut c_char
     })
 }
 
+fn zmd_info(doc: &crate::zmd::Document, protected: bool) -> Result<String> {
+    Ok(serde_json::json!({
+        "entry": doc.entry()?,
+        "title": doc.title(),
+        "protected": protected,
+        "files": doc.files.keys().collect::<Vec<_>>(),
+        "manifest": doc.manifest,
+    })
+    .to_string())
+}
+
+/// Защищён ли `.zmd` (нужны ли данные для открытия): "true" / "false".
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_zmd_is_protected(path: *const c_char, out: *mut *mut c_char) -> i32 {
+    guard(out, || unsafe {
+        Ok(crate::zmd::is_protected(Path::new(&required(path, "path")?))?.to_string())
+    })
+}
+
+/// Создаёт в пустой (или новой) папке `dest_dir` рабочее дерево нового документа `.zmd`.
+/// Результат — JSON как у `zlock_zmd_open`.
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_zmd_new(dest_dir: *const c_char, title: *const c_char, out: *mut *mut c_char) -> i32 {
+    guard(out, || unsafe {
+        let dest = required(dest_dir, "dest_dir")?;
+        let mut doc = crate::zmd::Document::new(&text(title)?.unwrap_or_default());
+        doc.finalize_manifest()?;
+        crate::zmd::write_tree(&doc, Path::new(&dest))?;
+        zmd_info(&doc, false)
+    })
+}
+
+/// Открывает `.zmd` (обычный MDZip или защищённый) и раскладывает файлы в `dest_dir`
+/// (пустая или несуществующая папка). Результат — JSON
+/// {"entry","title","protected","files":[...],"manifest":{...}}.
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_zmd_open(
+    path: *const c_char,
+    dest_dir: *const c_char,
+    phrase: *const c_char,
+    password: *const c_char,
+    key_path: *const c_char,
+    key_password: *const c_char,
+    out: *mut *mut c_char,
+) -> i32 {
+    guard(out, || unsafe {
+        let path = PathBuf::from(required(path, "path")?);
+        let dest = required(dest_dir, "dest_dir")?;
+        let protected = crate::zmd::is_protected(&path)?;
+        let doc = crate::zmd::load(
+            &path,
+            Credentials {
+                phrase: secret(phrase)?,
+                password: secret(password)?,
+                key_path: text(key_path)?.map(PathBuf::from),
+                key_password: secret(key_password)?,
+                sha256: None,
+            },
+        )?;
+        crate::zmd::write_tree(&doc, Path::new(&dest))?;
+        zmd_info(&doc, protected)
+    })
+}
+
+/// Собирает `.zmd` из рабочей папки `src_dir`. `flags` — FLAG_HW/PHRASE/PASSWORD/ALLOW_WEAK/FORCE;
+/// без факторов (и без `recipient`/`for_hwid`) получается обычный MDZip. `title` (если задан)
+/// записывается в манифест. В `*out` — итоговый путь.
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn zlock_zmd_save(
+    src_dir: *const c_char,
+    output: *const c_char,
+    flags: u32,
+    for_hwid: *const c_char,
+    phrase: *const c_char,
+    password: *const c_char,
+    recipient: *const c_char,
+    title: *const c_char,
+    out: *mut *mut c_char,
+) -> i32 {
+    guard(out, || unsafe {
+        let src = required(src_dir, "src_dir")?;
+        let output = required(output, "output")?;
+        let mut doc = crate::zmd::read_tree(Path::new(&src))?;
+        if let Some(t) = text(title)? {
+            doc.manifest.insert("title".into(), serde_json::Value::String(t));
+        }
+        let for_hwid = text(for_hwid)?;
+        let recipient = text(recipient)?.map(PathBuf::from);
+        let prot = crate::zmd::Protection {
+            factors: Factors {
+                hw: flags & FLAG_HW != 0 || for_hwid.is_some(),
+                phrase: flags & FLAG_PHRASE != 0,
+                password: flags & FLAG_PASSWORD != 0,
+                pq: recipient.is_some(),
+            },
+            phrase: secret(phrase)?,
+            password: secret(password)?,
+            recipient,
+            for_hwid,
+            allow_weak: flags & FLAG_ALLOW_WEAK != 0,
+        };
+        let p = crate::zmd::save(&mut doc, Path::new(&output), Some(prot), flags & FLAG_FORCE != 0)?;
+        Ok(p.to_string_lossy().into_owned())
+    })
+}
+
+/// Markdown → безопасный HTML-фрагмент (тело страницы). Картинки документа даются путями
+/// от корня (`/images/a.png`) — оболочка сама привязывает их к рабочей папке.
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_zmd_html(markdown: *const c_char, entry: *const c_char, out: *mut *mut c_char) -> i32 {
+    guard(out, || unsafe {
+        let md = text(markdown)?.unwrap_or_default();
+        let entry = text(entry)?.unwrap_or_else(|| crate::zmd::DEFAULT_ENTRY.to_owned());
+        Ok(crate::zmd::render_html(
+            &md,
+            &crate::zmd::RenderOpts {
+                entry: &entry,
+                assets: None,
+            },
+        ))
+    })
+}
+
+/// Markdown → блоки для нативного просмотра (JSON-массив, см. `zmd::render_blocks`).
+///
+/// # Safety
+/// Строковые параметры — NULL или валидные C-строки; `out` — NULL или валидный указатель.
+#[no_mangle]
+pub unsafe extern "C" fn zlock_zmd_blocks(markdown: *const c_char, entry: *const c_char, out: *mut *mut c_char) -> i32 {
+    guard(out, || unsafe {
+        let md = text(markdown)?.unwrap_or_default();
+        let entry = text(entry)?.unwrap_or_else(|| crate::zmd::DEFAULT_ENTRY.to_owned());
+        Ok(serde_json::Value::Array(crate::zmd::render_blocks(&md, &entry)).to_string())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand::{rngs::OsRng, RngCore};
+    use crate::osrng::OsRng;
+    use rand::Rng;
     use std::ptr::{null, null_mut};
 
     fn c(s: &str) -> CString {
@@ -431,5 +584,56 @@ mod tests {
             .to_str()
             .unwrap()
             .starts_with("0."));
+    }
+
+    #[test]
+    fn zmd_roundtrip_via_ffi() {
+        let d = std::env::temp_dir().join(format!("zlock-ffi-z-{}", OsRng.next_u64()));
+        std::fs::create_dir_all(&d).unwrap();
+        let work = d.join("work");
+        let mut out = null_mut();
+        let rc = unsafe { zlock_zmd_new(c(work.to_str().unwrap()).as_ptr(), c("Заметка").as_ptr(), &mut out) };
+        let v: serde_json::Value = serde_json::from_str(&take(rc, out).unwrap()).unwrap();
+        assert_eq!(v["entry"], "index.md");
+        std::fs::write(work.join("index.md"), "# Заметка\n\nтекст").unwrap();
+        let file = d.join("n.zmd");
+        let mut out = null_mut();
+        let rc = unsafe {
+            zlock_zmd_save(
+                c(work.to_str().unwrap()).as_ptr(),
+                c(file.to_str().unwrap()).as_ptr(),
+                FLAG_PASSWORD,
+                null(),
+                null(),
+                c("пароль-12345-xyz").as_ptr(),
+                null(),
+                null(),
+                &mut out,
+            )
+        };
+        take(rc, out).unwrap();
+        let mut out = null_mut();
+        let rc = unsafe { zlock_zmd_is_protected(c(file.to_str().unwrap()).as_ptr(), &mut out) };
+        assert_eq!(take(rc, out).unwrap(), "true");
+        let w2 = d.join("w2");
+        let mut out = null_mut();
+        let rc = unsafe {
+            zlock_zmd_open(
+                c(file.to_str().unwrap()).as_ptr(),
+                c(w2.to_str().unwrap()).as_ptr(),
+                null(),
+                c("пароль-12345-xyz").as_ptr(),
+                null(),
+                null(),
+                &mut out,
+            )
+        };
+        let v: serde_json::Value = serde_json::from_str(&take(rc, out).unwrap()).unwrap();
+        assert_eq!(v["protected"], true);
+        assert!(std::fs::read_to_string(w2.join("index.md")).unwrap().contains("текст"));
+        let mut out = null_mut();
+        let rc = unsafe { zlock_zmd_html(c("**x** <script>").as_ptr(), null(), &mut out) };
+        let h = take(rc, out).unwrap();
+        assert!(h.contains("<strong>x</strong>") && !h.contains("<script>"));
     }
 }

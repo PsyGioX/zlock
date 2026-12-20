@@ -8,13 +8,13 @@
 // размер и имя каждого файла: так аутентифицируются имена и состав архива,
 // чего сам формат ZIP AES не делает.
 
+use crate::osrng::OsRng;
 use crate::tr;
 use anyhow::{bail, Context, Result};
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 use flate2::Compression;
-use rand::rngs::OsRng;
-use rand::RngCore;
+use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};

@@ -665,8 +665,8 @@ fn write_repaired(archive: &Path, sc: &mut Sidecar, out: File) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand::rngs::OsRng;
-    use rand::RngCore;
+    use crate::osrng::OsRng;
+    use rand::Rng;
 
     const SHARD: usize = 256;
 

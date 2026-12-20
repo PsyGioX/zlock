@@ -22,13 +22,13 @@
 
 use crate::archive::{collect, ensure_no_symlinks, safe_rel};
 use crate::kdf::{self, Factors, KdfParams};
+use crate::osrng::OsRng;
 use crate::{pq, shamir, sign, tr};
 use anyhow::{anyhow, bail, Context, Result};
 use argon2::Argon2;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
-use rand::rngs::OsRng;
-use rand::RngCore;
+use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};

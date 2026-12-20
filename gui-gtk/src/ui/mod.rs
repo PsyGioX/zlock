@@ -2,6 +2,7 @@
 // Автор: PsyGioX | GitHub.com/PsyGioX
 // SPDX-License-Identifier: MIT
 mod dialogs;
+mod editor;
 mod keys;
 mod open;
 mod pack;
@@ -176,6 +177,10 @@ fn build_window(app: &adw::Application) -> Rc<AppWindow> {
     section.append(Some(t("Preferences")), Some("app.preferences"));
     section.append(Some(&tf("About {0}", &["ZLock Vault"])), Some("app.about"));
     menu.append_section(None, &section);
+    let docs = gio::Menu::new();
+    docs.append(Some(t("New Markdown document")), Some("app.zmd-new"));
+    docs.append(Some(t("Open Markdown document…")), Some("app.zmd-open"));
+    menu.append_section(None, &docs);
     let quit = gio::Menu::new();
     quit.append(Some(t("Quit")), Some("app.quit"));
     menu.append_section(None, &quit);
@@ -325,9 +330,19 @@ pub fn activate(app: &adw::Application) {
 
 /// Файлы, переданные при запуске (`zlock-gtk архив.zlock`): открываем вкладку «Открыть».
 pub fn open_files(app: &adw::Application, files: &[gio::File]) {
+    let (docs, others): (Vec<_>, Vec<_>) = files
+        .iter()
+        .filter_map(|f| f.path())
+        .partition(|p| editor::is_document(p));
+    for d in &docs {
+        editor::open_path(app, d);
+    }
+    if others.is_empty() && !docs.is_empty() {
+        return;
+    }
     let aw = current_or_new(app);
     aw.ctx.window.present();
-    if let Some(path) = files.first().and_then(|f| f.path()) {
+    if let Some(path) = others.first() {
         aw.show_page("open");
         aw.open.set_archive(&path.to_string_lossy());
     }
@@ -358,6 +373,22 @@ pub fn install_actions(app: &adw::Application) {
         let app = app.clone();
         quit.connect_activate(move |_, _| app.quit());
     }
+    let zmd_new = gio::SimpleAction::new("zmd-new", None);
+    {
+        let app = app.clone();
+        zmd_new.connect_activate(move |_, _| editor::new_document(&app));
+    }
+    let zmd_open = gio::SimpleAction::new("zmd-open", None);
+    {
+        let app = app.clone();
+        zmd_open.connect_activate(move |_, _| {
+            if let Some(w) = app.active_window() {
+                editor::pick_and_open_from(&app, &w);
+            }
+        });
+    }
+    app.add_action(&zmd_new);
+    app.add_action(&zmd_open);
     app.add_action(&about);
     app.add_action(&preferences);
     app.add_action(&quit);

@@ -6,14 +6,14 @@
 // ML-KEM-768 — от квантового компьютера, X25519 — на случай слабости
 // молодого ML-KEM или его реализации. Комбайнер в духе X-Wing.
 
+use crate::osrng::OsRng;
 use crate::tr;
 use anyhow::{anyhow, bail, Context, Result};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
-use ml_kem::kem::{Decapsulate, Encapsulate};
-use ml_kem::{Ciphertext, Encoded, EncodedSizeUser, KemCore, MlKem768, B32};
-use rand::rngs::OsRng;
-use rand::RngCore;
+use ml_kem::kem::Decapsulate;
+use ml_kem::{Ciphertext, EncapsulateDeterministic, Encoded, EncodedSizeUser, KemCore, MlKem768, B32};
+use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -230,9 +230,12 @@ pub fn encapsulate(pk: &PublicKeyBundle) -> Result<(Vec<u8>, Zeroizing<[u8; 32]>
             "X25519: ключ получателя имеет малый порядок"
         ));
     }
+    // ml-kem 0.2 принимает rand_core 0.6, а у нас rand 0.10: случайность подаём сами (фича `deterministic`).
+    let mut m = B32::default();
+    OsRng.fill_bytes(&mut m[..]);
     let (ct, m_ss) = pk
         .ek
-        .encapsulate(&mut OsRng)
+        .encapsulate_deterministic(&m)
         .map_err(|_| anyhow!(tr!("ML-KEM: encapsulation failed", "ML-KEM: ошибка инкапсуляции")))?;
     let mut capsule = eph_pub.as_bytes().to_vec();
     capsule.extend_from_slice(ct.as_slice());

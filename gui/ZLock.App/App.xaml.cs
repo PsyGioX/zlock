@@ -20,6 +20,14 @@ public partial class App : Application
     {
         try
         {
+            // «Открыть с помощью» → .zmd: сразу редактор, без главного окна
+            var doc = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a =>
+                a.EndsWith(".zmd", StringComparison.OrdinalIgnoreCase) || a.EndsWith(".mdz", StringComparison.OrdinalIgnoreCase));
+            if (doc is not null && File.Exists(doc))
+            {
+                EditorWindow.OpenDocument(Path.GetFullPath(doc));
+                return;
+            }
             _window = new MainWindow();
             _window.Activate();
         }

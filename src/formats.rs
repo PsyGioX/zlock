@@ -877,7 +877,8 @@ mod tests {
     use super::*;
     use crate::archive::{describe, detect, unpack_with_credentials, Credentials, Kind, PackOpts};
     use crate::kdf::Factors;
-    use rand::{rngs::OsRng, RngCore};
+    use crate::osrng::OsRng;
+    use rand::Rng;
     use zeroize::Zeroizing;
 
     fn tmp(tag: &str) -> PathBuf {

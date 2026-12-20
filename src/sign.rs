@@ -6,13 +6,13 @@
 // получателя, мог бы создать архив «от чужого имени». ML-DSA-65 — постквантовая подпись (стойка к квантовому компьютеру).
 // Секретный файл хранит 32-байтное зерно, зашифрованное паролем (Argon2id + ChaCha20-Poly1305), как и ключ получателя.
 
+use crate::osrng::OsRng;
 use crate::tr;
 use anyhow::{anyhow, bail, Context, Result};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use ml_dsa::{MlDsa65, Signature, SigningKey, VerifyingKey, B32};
-use rand::rngs::OsRng;
-use rand::RngCore;
+use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;

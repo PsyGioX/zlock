@@ -15,6 +15,8 @@ pub const ARCHIVES: Filter = (
         "zlock", "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "zst", "tbz2", "txz", "age",
     ],
 );
+pub const DOCUMENTS: Filter = (tk!("Documents (.zmd)"), &["zmd", "mdz"]);
+pub const IMAGES: Filter = (tk!("Images"), &["png", "jpg", "jpeg", "gif", "webp", "svg", "avif"]);
 pub const PUBLIC_KEYS: Filter = (tk!("Public keys (.pub)"), &["pub"]);
 pub const SECRET_KEYS: Filter = (tk!("Secret keys (.key)"), &["key"]);
 pub const HASH_FILES: Filter = (tk!("SHA-256 files"), &["sha256", "txt"]);

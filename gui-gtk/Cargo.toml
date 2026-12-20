@@ -1,7 +1,7 @@
 # zlock-gtk — нативный GTK 4 / libadwaita интерфейс для GNOME — GitHub.com/PsyGioX
 [package]
 name = "zlock-gtk"
-version = "0.3.9"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.89"
 authors = ["PsyGioX <https://github.com/PsyGioX>"]
@@ -26,6 +26,8 @@ zlock = { path = "..", default-features = true }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
 serde_json = "1"
+# Разбор Markdown для подсветки и просмотра в редакторе .zmd (та же версия, что у ядра).
+pulldown-cmark = { version = "0.13", default-features = false }
 zeroize = "1"
 
 [profile.release]

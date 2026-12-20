@@ -19,7 +19,7 @@ body:
     attributes:
       label: Версия
       description: "`zlock --version` или вкладка «О программе»"
-      placeholder: "0.3.9"
+      placeholder: "0.4.0"
     validations: { required: true }
   - type: input
     id: os

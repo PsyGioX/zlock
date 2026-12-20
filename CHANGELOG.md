@@ -2,7 +2,17 @@
 
 Автор: [PsyGioX](https://github.com/PsyGioX)
 
-## 0.3.9
+## 0.4.0
+
+### Документы `.zmd` (MDZip) и встроенный редактор Markdown
+- Новый формат `.zmd`: Markdown + картинки в одном файле по спецификации [MDZip](https://github.com/mdzip-project/mdzip-spec) 1.2.2 (реализация с нуля, `src/zmd.rs`). Защищённый `.zmd` — контейнер ZLOCK с тем же деревом файлов. Описание и модель безопасности — `docs/ZMD.md`.
+- CLI: `zlock zmd new | pack | unpack | info | html`; C-интерфейс: `zlock_zmd_new/open/save/is_protected/html/blocks`.
+- Редактор в GTK-интерфейсе (подсветка, живой просмотр, картинки, защита) и в Windows-интерфейсе (WinUI 3, нативный просмотр без WebView2).
+- Релиз: в `release.yml` добавлена сборка GTK-интерфейса — `zlock-gtk-vX.Y.Z-x86_64-linux.tar.gz` (бинарник, ярлык, иконки, MIME-типы, `install.sh`).
+
+### Исправления CI
+- Совместимость с `rand` 0.10 (удалены `OsRng` и `RngCore`): свой `OsRng` поверх `SysRng`, постквантовая инкапсуляция через `encapsulate_deterministic`.
+- Обновлён `gui-gtk/Cargo.lock` (CI с `--locked` падал из-за устаревшего файла).
 
 ### GUI для GNOME
 - Новый пакет `gui-gtk`: нативный интерфейс GTK 4 + libadwaita (вкладки «Создать/Открыть/Ключи», русский и английский, Flatpak-манифест для GNOME 51, `.desktop`, AppStream, MIME-тип `.zlock`, job в CI).

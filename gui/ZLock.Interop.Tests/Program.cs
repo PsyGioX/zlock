@@ -69,4 +69,25 @@ try { Core.Unpack(shaFile, Path.Combine(d, "sha-bad"), null, "п@роль-12345"
 catch (ZLockException) { shaRejected = true; }
 Check(shaRejected && !Directory.Exists(Path.Combine(d, "sha-bad")), "SHA-256 не совпал: ничего не распаковано");
 
+// ---------- документы .zmd ----------
+var zw = Path.Combine(d, "zmd-work");
+var zi = Core.ZmdNew(zw, "Заметка");
+Check(zi.Entry == "index.md" && !zi.Protected && zi.Title == "Заметка", "zmd: новый документ");
+File.WriteAllText(Path.Combine(zw, "index.md"), "# Заметка\n\nтекст **жирный** ![p](images/a.png)\n");
+Directory.CreateDirectory(Path.Combine(zw, "images"));
+File.WriteAllBytes(Path.Combine(zw, "images", "a.png"), [1, 2, 3]);
+var zplain = Core.ZmdSave(zw, Path.Combine(d, "plain.zmd"), Core.FlagForce, null, null, null);
+Check(!Core.ZmdIsProtected(zplain), "zmd: обычный MDZip не защищён");
+var zprot = Core.ZmdSave(zw, Path.Combine(d, "prot.zmd"), Core.FlagForce | Core.FlagPassword, null, "п@роль-12345-zmd", null);
+Check(Core.ZmdIsProtected(zprot), "zmd: защищённый документ");
+var zrej = false;
+try { Core.ZmdOpen(zprot, Path.Combine(d, "zmd-bad"), null, "неверный-пароль-0", null, null); }
+catch (ZLockException) { zrej = true; }
+Check(zrej, "zmd: неверный пароль отклонён");
+var zo = Core.ZmdOpen(zprot, Path.Combine(d, "zmd-open"), null, "п@роль-12345-zmd", null, null);
+Check(zo.Protected && zo.Entry == "index.md" && zo.Files.Contains("images/a.png"), "zmd: открытие защищённого");
+Check(File.ReadAllText(Path.Combine(d, "zmd-open", "index.md")).Contains("жирный"), "zmd: текст сохранился");
+var zblocks = Core.ZmdBlocks("# T\n\nтекст **b**\n", "index.md");
+Check(zblocks.Contains("\"heading\"") && zblocks.Contains("\"bold\":true"), "zmd: блоки просмотра");
+
 Console.WriteLine("Все проверки пройдены · GitHub.com/PsyGioX");

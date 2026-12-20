@@ -14,12 +14,14 @@ pub mod formats;
 pub mod hwid;
 pub mod i18n;
 pub mod kdf;
+mod osrng;
 pub mod paperkey;
 pub mod parity;
 pub mod pq;
 pub mod shamir;
 pub mod sign;
 pub mod v4;
+pub mod zmd;
 
 /// Водяной знак проекта: встроен в бинарники и в вывод ключа.
 pub const WATERMARK: &str = "GitHub.com/PsyGioX";

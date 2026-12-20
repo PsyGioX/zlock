@@ -280,6 +280,20 @@ public sealed partial class MainWindow : Window
         finally { SetBusy(false); }
     }
 
+    // ---------- документы .zmd ----------
+
+    private void NewZmd_Click(object sender, RoutedEventArgs e) => EditorWindow.NewDocument();
+
+    private async void OpenZmd_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = await PickOpenFileAsync(".zmd", ".mdz");
+            if (path is not null) EditorWindow.OpenDocument(path);
+        }
+        catch (Exception ex) { Crash.Log(ex); }
+    }
+
     // ---------- пикеры ----------
 
     private T Init<T>(T picker) where T : class

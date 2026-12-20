@@ -10,7 +10,7 @@ use zlock_core::archive::{self, Credentials, PackOpts};
 use zlock_core::formats::{self, Format};
 use zlock_core::kdf::Factors;
 use zlock_core::tr;
-use zlock_core::{age_compat, hwid, i18n, paperkey, parity, pq, sign, v4, WATERMARK};
+use zlock_core::{age_compat, hwid, i18n, paperkey, parity, pq, sign, v4, zmd, WATERMARK};
 
 #[derive(Parser)]
 #[command(
@@ -155,6 +155,11 @@ enum Cmd {
     },
     /// Show protection settings and entries
     Info { archive: PathBuf },
+    /// Markdown documents in the .zmd format (MDZip; optionally protected like .zlock)
+    Zmd {
+        #[command(subcommand)]
+        cmd: ZmdCmd,
+    },
     /// Print the SHA-256 checksum of a file (for example, an archive)
     Sha256 { file: PathBuf },
     /// Show the HWID of this machine
@@ -197,6 +202,80 @@ enum Cmd {
         /// Create a signing key pair (PREFIX.spub and PREFIX.skey, ML-DSA-65) instead
         #[arg(long)]
         sign: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ZmdCmd {
+    /// Create an empty .zmd document
+    New {
+        /// Document file (.zmd is added)
+        out: PathBuf,
+        /// Document title
+        #[arg(short, long, default_value = "Untitled")]
+        title: String,
+        /// Overwrite an existing file
+        #[arg(long)]
+        force: bool,
+    },
+    /// Build a .zmd from a Markdown file or a folder (index.md, images/…)
+    #[command(name = "pack")]
+    ZmdPack {
+        /// A .md file or a folder with the document
+        src: PathBuf,
+        /// Document file (.zmd is added)
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Document title (overrides the manifest)
+        #[arg(short, long)]
+        title: Option<String>,
+        #[command(flatten)]
+        factors: FactorArgs,
+        /// Encrypt to the recipient's post-quantum public key (.pub)
+        #[arg(long, value_name = "FILE.pub")]
+        to: Option<PathBuf>,
+        /// Bind to another machine (its `zlock hwid` value)
+        #[arg(long, value_name = "HWID")]
+        for_hwid: Option<String>,
+        /// Allow weak hardware-only protection
+        #[arg(long)]
+        allow_weak: bool,
+        /// Overwrite an existing file
+        #[arg(long)]
+        force: bool,
+    },
+    /// Extract a .zmd document into a folder
+    #[command(name = "unpack")]
+    ZmdUnpack {
+        file: PathBuf,
+        /// Destination folder
+        #[arg(short, long, default_value = ".")]
+        dest: PathBuf,
+        /// Post-quantum secret key (.key), if the document is encrypted to a key
+        #[arg(long, value_name = "FILE.key")]
+        key: Option<PathBuf>,
+    },
+    /// Show title, entry file and files of a .zmd document
+    #[command(name = "info")]
+    ZmdInfo {
+        file: PathBuf,
+        /// Post-quantum secret key (.key), if the document is encrypted to a key
+        #[arg(long, value_name = "FILE.key")]
+        key: Option<PathBuf>,
+    },
+    /// Render a .zmd document to a standalone HTML page
+    #[command(name = "html")]
+    ZmdHtml {
+        file: PathBuf,
+        /// HTML file to write (default: next to the document)
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Post-quantum secret key (.key), if the document is encrypted to a key
+        #[arg(long, value_name = "FILE.key")]
+        key: Option<PathBuf>,
+        /// Overwrite an existing file
+        #[arg(long)]
+        force: bool,
     },
 }
 
@@ -298,6 +377,44 @@ const HELP_RU: &[(&str, &str)] = &[
         "Префикс имени файлов ключа (без расширения)",
     ),
     ("Overwrite existing files", "Перезаписать существующие файлы"),
+    (
+        "Markdown documents in the .zmd format (MDZip; optionally protected like .zlock)",
+        "Документы Markdown в формате .zmd (MDZip; по желанию с защитой как у .zlock)",
+    ),
+    ("Create an empty .zmd document", "Создать пустой документ .zmd"),
+    ("Document file (.zmd is added)", "Файл документа (.zmd добавится сам)"),
+    ("Document title", "Заголовок документа"),
+    ("Overwrite an existing file", "Перезаписать существующий файл"),
+    (
+        "Build a .zmd from a Markdown file or a folder (index.md, images/…)",
+        "Собрать .zmd из файла Markdown или папки (index.md, images/…)",
+    ),
+    ("A .md file or a folder with the document", "Файл .md или папка с документом"),
+    (
+        "Document title (overrides the manifest)",
+        "Заголовок документа (заменяет заданный в манифесте)",
+    ),
+    (
+        "Encrypt to the recipient's post-quantum public key (.pub)",
+        "Зашифровать на постквантовый публичный ключ получателя (.pub)",
+    ),
+    ("Extract a .zmd document into a folder", "Распаковать документ .zmd в папку"),
+    (
+        "Post-quantum secret key (.key), if the document is encrypted to a key",
+        "Секретный постквантовый ключ (.key), если документ зашифрован на ключ",
+    ),
+    (
+        "Show title, entry file and files of a .zmd document",
+        "Показать заголовок, главный файл и файлы документа .zmd",
+    ),
+    (
+        "Render a .zmd document to a standalone HTML page",
+        "Преобразовать документ .zmd в самостоятельную HTML-страницу",
+    ),
+    (
+        "HTML file to write (default: next to the document)",
+        "Записываемый HTML-файл (по умолчанию рядом с документом)",
+    ),
     ("Bind to the hardware of this machine", "Привязка к железу этой машины"),
     ("Protect with a secret phrase", "Защита секретной фразой"),
     ("Protect with a password", "Защита паролем"),
@@ -504,6 +621,130 @@ fn pack_v4(
     })
 }
 
+fn zmd_open(file: &std::path::Path, key: Option<PathBuf>) -> Result<zmd::Document> {
+    let mut c = Credentials::default();
+    if let archive::Kind::Zlock(h) = archive::detect(file)? {
+        eprintln!("{}", tr!("Required factors: {}", "Требуемые факторы: {}", h.f.to_tag()));
+        if h.f.phrase {
+            c.phrase = Some(ask(
+                &tr!("Secret phrase: ", "Секретная фраза: "),
+                "ZLOCK_PHRASE",
+                false,
+            )?);
+        }
+        if h.f.password {
+            c.password = Some(ask(&tr!("Password: ", "Пароль: "), "ZLOCK_PASSWORD", false)?);
+        }
+        if h.f.pq {
+            c.key_password = Some(ask(
+                &tr!("Key password: ", "Пароль ключа: "),
+                "ZLOCK_KEY_PASSWORD",
+                false,
+            )?);
+            c.key_path = key;
+        }
+    }
+    zmd::load(file, c)
+}
+
+fn run_zmd(cmd: ZmdCmd) -> Result<()> {
+    match cmd {
+        ZmdCmd::New { out, title, force } => {
+            let mut d = zmd::Document::new(&title);
+            let p = zmd::save(&mut d, &out, None, force)?;
+            println!("{}", tr!("Done: {}", "Готово: {}", p.display()));
+        }
+        ZmdCmd::ZmdPack {
+            src,
+            out,
+            title,
+            factors,
+            to,
+            for_hwid,
+            allow_weak,
+            force,
+        } => {
+            let mut d = if src.is_dir() {
+                zmd::read_tree(&src)?
+            } else {
+                let md = std::fs::read_to_string(&src)
+                    .with_context(|| tr!("could not read {}", "не удалось прочитать {}", src.display()))?;
+                let mut d = zmd::Document::new("");
+                d.set_markdown(&md)?;
+                d
+            };
+            if let Some(t) = title {
+                d.manifest.insert("title".into(), serde_json::Value::String(t));
+            } else if !d.manifest.contains_key("title") {
+                if let Some(t) = d.markdown().ok().and_then(|m| zmd::title_from_markdown(&m)) {
+                    d.manifest.insert("title".into(), serde_json::Value::String(t));
+                }
+            }
+            let f = Factors {
+                hw: factors.hw || for_hwid.is_some(),
+                phrase: factors.phrase,
+                password: factors.password,
+                pq: to.is_some(),
+            };
+            let prot = zmd::Protection {
+                phrase: if f.phrase {
+                    Some(ask(&tr!("Secret phrase: ", "Секретная фраза: "), "ZLOCK_PHRASE", true)?)
+                } else {
+                    None
+                },
+                password: if f.password {
+                    Some(ask(&tr!("Password: ", "Пароль: "), "ZLOCK_PASSWORD", true)?)
+                } else {
+                    None
+                },
+                factors: f,
+                recipient: to,
+                for_hwid,
+                allow_weak,
+            };
+            let p = zmd::save(&mut d, &out, Some(prot), force)?;
+            println!("{}", tr!("Done: {}", "Готово: {}", p.display()));
+        }
+        ZmdCmd::ZmdUnpack { file, dest, key } => {
+            let d = zmd_open(&file, key)?;
+            zmd::write_tree(&d, &dest)?;
+            println!("{}", tr!("Extracted to {}", "Распаковано в {}", dest.display()));
+        }
+        ZmdCmd::ZmdInfo { file, key } => {
+            let prot = zmd::is_protected(&file)?;
+            let d = zmd_open(&file, key)?;
+            println!("{}: {}", tr!("Title", "Заголовок"), d.title());
+            println!("{}: {}", tr!("Entry", "Главный файл"), d.entry()?);
+            println!(
+                "{}: {}",
+                tr!("Protected", "Защита"),
+                if prot {
+                    tr!("yes (ZLOCK)", "да (ZLOCK)")
+                } else {
+                    tr!("no (plain MDZip)", "нет (обычный MDZip)")
+                }
+            );
+            for f in d.files.keys() {
+                println!("  {f}");
+            }
+        }
+        ZmdCmd::ZmdHtml { file, out, key, force } => {
+            let d = zmd_open(&file, key)?;
+            let out = out.unwrap_or_else(|| file.with_extension("html"));
+            if out.exists() && !force {
+                bail!(tr!(
+                    "{} already exists (use --force)",
+                    "{} уже существует (используйте --force)",
+                    out.display()
+                ));
+            }
+            std::fs::write(&out, zmd::render_document(&d)?)?;
+            println!("{}", tr!("Done: {}", "Готово: {}", out.display()));
+        }
+    }
+    Ok(())
+}
+
 fn run() -> Result<()> {
     match parse().cmd {
         Cmd::Pack {
@@ -591,6 +832,7 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Zmd { cmd } => run_zmd(cmd),
         Cmd::Unpack {
             archive,
             sha256,

@@ -17,8 +17,8 @@
 Каждый релиз содержит `SHA256SUMS`, таблицу SHA-256 в описании и подписанную аттестацию сборки (Sigstore, GitHub Actions). Бинарники собираются только из этого репозитория.
 
 ```powershell
-Get-FileHash .\zlock-gui-v0.3.9-win-x64.zip -Algorithm SHA256        # сверить с SHA256SUMS
-gh attestation verify zlock-gui-v0.3.9-win-x64.zip --repo PsyGioX/zlock
+Get-FileHash .\zlock-gui-v0.4.0-win-x64.zip -Algorithm SHA256        # сверить с SHA256SUMS
+gh attestation verify zlock-gui-v0.4.0-win-x64.zip --repo PsyGioX/zlock
 Get-AuthenticodeSignature .\ZLock.exe                                # подпись издателя (SignPath), если релиз подписан
 ```
 
@@ -28,7 +28,15 @@ Get-AuthenticodeSignature .\ZLock.exe                                # подп�
 
 Для Linux есть нативное приложение на GTK 4 и libadwaita (GNOME 46+, проверено на совместимость с GNOME 51):
 вкладки «Создать / Открыть / Ключи», адаптивное окно, тёмная тема, перетаскивание файлов, Flatpak.
-Сборка и установка — в [gui-gtk/README.md](gui-gtk/README.md).
+Сборка и установка — в [gui-gtk/README.md](gui-gtk/README.md); готовый архив `zlock-gtk-*-x86_64-linux.tar.gz` есть в [релизах](https://github.com/PsyGioX/zlock/releases) (внутри `install.sh`).
+В приложение встроен редактор документов `.zmd`.
+
+## Документы `.zmd` (Markdown + картинки)
+
+`.zmd` — документ Markdown с картинками в одном файле на основе открытого формата [MDZip](https://github.com/mdzip-project/mdzip-spec):
+обычный `.zmd` открывается любой программой для MDZip, защищённый — шифруется как `.zlock` (пароль, фраза, привязка к железу).
+Есть CLI (`zlock zmd new|pack|unpack|info|html`) и встроенные редакторы с живым просмотром: для GNOME (GTK 4) и для Windows (WinUI 3).
+Подробности и модель безопасности — [docs/ZMD.md](docs/ZMD.md).
 
 ## Факторы защиты
 
@@ -78,8 +86,8 @@ cargo build --profile min-size --bin zlock    # CLI минимального р�
 
 ```bash
 sha256sum -c SHA256SUMS                                  # Linux
-Get-FileHash .\zlock-gui-v0.3.9-win-x64.zip -Algorithm SHA256   # PowerShell
-gh attestation verify zlock-gui-v0.3.9-win-x64.zip --repo PsyGioX/zlock
+Get-FileHash .\zlock-gui-v0.4.0-win-x64.zip -Algorithm SHA256   # PowerShell
+gh attestation verify zlock-gui-v0.4.0-win-x64.zip --repo PsyGioX/zlock
 ```
 
 Сборка GUI из исходников (Windows, .NET 8 SDK + Rust):

@@ -9,13 +9,13 @@
 // Формат: заголовок `age-encryption.org/v1` + «станzas» + `--- MAC`, затем nonce(16) и поток чанков по 64 КиБ ChaCha20-Poly1305.
 // zlock упаковывает папки как tar.gz и шифрует их age; при распаковке расшифровывает во временный файл (0600), всегда удаляемый.
 
+use crate::osrng::OsRng;
 use crate::tr;
 use anyhow::{anyhow, bail, Context, Result};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use hmac::{Hmac, Mac};
-use rand::rngs::OsRng;
-use rand::RngCore;
+use rand::Rng;
 use sha2::Sha256;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufReader, BufWriter, Read, Write};
