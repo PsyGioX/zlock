@@ -11,6 +11,7 @@
 // старая getrandom, а getrandom 0.4 её больше не линкует — указываем явно.
 #[cfg(all(windows, feature = "rar"))]
 #[link(name = "advapi32")]
+#[allow(unsafe_code)]
 unsafe extern "C" {}
 
 pub mod age_compat;
