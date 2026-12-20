@@ -7,6 +7,12 @@
 
 #![deny(unsafe_code)] // unsafe разрешён только в ffi.rs
 
+// unrar (C++) на Windows использует CryptGenRandom и др. из advapi32; раньше библиотеку подтягивала
+// старая getrandom, а getrandom 0.4 её больше не линкует — указываем явно.
+#[cfg(all(windows, feature = "rar"))]
+#[link(name = "advapi32")]
+unsafe extern "C" {}
+
 pub mod age_compat;
 pub mod archive;
 pub mod ffi;
